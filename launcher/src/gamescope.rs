@@ -27,6 +27,7 @@ static SCREEN: OnceLock<(f32, f32)> = OnceLock::new();
 /// Under gamescope, tells GPUI the scale to use (`GPUI_X11_SCALE_FACTOR`), unless the player set
 /// one, and remembers the screen it lays out. Call before GPUI starts; GUI startup only, so CLI
 /// invocations skip the X11 probe.
+#[cfg(feature = "cli")]
 pub fn set_scale() {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {

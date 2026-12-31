@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 
 pub mod prepare_job;
 mod prepare_store;
-use prepare_store::{prepare_minecraft_dir, OwnerDownload, PrepareMinecraft};
+use prepare_store::OwnerDownload;
+#[cfg(not(target_os = "android"))]
+use prepare_store::{prepare_minecraft_dir, PrepareMinecraft};
 
 /// Authority for game, launcher and native SDK release reads.
 pub const REPO: &str = "horizon-rust/horizon";
@@ -807,10 +809,8 @@ pub fn releases() -> Result<Vec<Release>, String> {
 /// The game's builds in `list`, newest first. A Nightly is listed under the version it installs as
 /// ([`crate::nightly::version_of`]). Only the newest Nightly with a build here is an update.
 pub(crate) fn game_releases(list: &horizon_release_sign::dist::Releases) -> Vec<Release> {
-    // The app brings its own game, and Android runs no other.
-    if cfg!(target_os = "android") {
-        return Vec::new();
-    }
+    // Keep the catalog visible on systems without a published game archive. Their releases
+    // have no asset, so the existing install and update checks leave them unavailable.
     let settings = Settings::load();
     let assets = game_assets_for(
         std::env::consts::OS,
@@ -2648,6 +2648,7 @@ pub fn default_minecraft_dir() -> Option<PathBuf> {
         .find(|dir| dir.is_dir())
 }
 
+#[cfg(not(target_os = "android"))]
 fn python(stop: &prepare_job::Stop<'_>) -> Option<&'static str> {
     let candidates: &[&'static str] = if cfg!(windows) {
         &["py", "python"]
@@ -2662,6 +2663,7 @@ fn python(stop: &prepare_job::Stop<'_>) -> Option<&'static str> {
 }
 
 /// The version's horizon-prepare binary, when it ships one.
+#[cfg(not(target_os = "android"))]
 fn preparer_binary(dir: &Path) -> Option<PathBuf> {
     let binary = dir.join(if cfg!(windows) {
         "horizon-prepare.exe"
@@ -2866,6 +2868,7 @@ fn download_for(
 /// app's) under `local`, `%LOCALAPPDATA%`. Its game files are in `%APPDATA%\.minecraft` like the
 /// other launcher's, but the Java it downloads is in this folder's `runtime`, so a preparation
 /// found none and downloaded the same runtime from Mojang again (411 files, 100 MB for 26.3).
+#[cfg(not(target_os = "android"))]
 fn store_launcher_folder(local: &Path) -> PathBuf {
     local.join(r"Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local")
 }
@@ -2874,6 +2877,7 @@ fn store_launcher_folder(local: &Path) -> PathBuf {
 /// preparers or changed sources. Forward the selection to external preparers too.
 /// Else try the official launcher's Java in `games`, then download the runtime named by
 /// `manifest` into Horizon's game folder (Mojang's runtimes are whole JDKs).
+#[cfg(not(target_os = "android"))]
 fn java(
     major: i64,
     compiler: bool,
@@ -2931,6 +2935,7 @@ pub(crate) const GLIBC_LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
 
 /// Runs `cmd` with Java at `home`: JAVA_HOME names it and its `bin` leads the PATH, as the
 /// versions' own preparers look for Java.
+#[cfg(not(target_os = "android"))]
 fn with_java(cmd: &mut Command, home: &Path) {
     let mut path = vec![home.join("bin")];
     path.extend(
@@ -2948,6 +2953,7 @@ fn with_java(cmd: &mut Command, home: &Path) {
 /// `download` (a line starting with a bullet). Folders that have the game but lack `incomplete` (a
 /// library's file name) get one short sentence, and the window offers the download again
 /// ([`prepare_offers_mojang`]); otherwise every folder looked in, with what it lacks.
+#[cfg(any(not(target_os = "android"), test))]
 fn incomplete_or_not_found(
     version: &str,
     checked: &[(PathBuf, String)],
@@ -3024,6 +3030,7 @@ pub fn prepare_offers_mojang() -> bool {
 /// Java (and Python, for versions before horizon-prepare). Also returns the Minecraft folder
 /// to prepare from: `minecraft`, or the files another launcher keeps, linked into the official
 /// launcher's layout (sources.rs).
+#[cfg(not(target_os = "android"))]
 fn preparer(
     tag: &str,
     minecraft: &Path,
@@ -3184,6 +3191,7 @@ fn preparer(
 /// install without them is a line in the log, never a failed preparation. The version's own
 /// preparer does it when it is not the launcher's and knows how; versions from before it read
 /// the sounds where the launcher's preparer puts them.
+#[cfg(not(target_os = "android"))]
 fn sounds(tag: &str, minecraft: &Path, log: &dyn Fn(String), stop: &prepare_job::Stop<'_>) {
     let dir = version_dir(tag);
     let own = prepare::sources_sha256(&dir.join(PREPARER_CRATE)).as_deref()
@@ -3226,6 +3234,7 @@ fn sounds(tag: &str, minecraft: &Path, log: &dyn Fn(String), stop: &prepare_job:
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn run_sounds(
     cmd: Command,
     log: &dyn Fn(String),
@@ -6096,6 +6105,29 @@ mod tests {
             ))
         );
         assert_eq!(installable_updates(&releases).len(), 1);
+    }
+
+    #[test]
+    fn catalog_remains_browsable_without_a_platform_download() {
+        let desktop = "horizon-linux-x86_64.tar.gz";
+        let list = listed(&serde_json::json!([
+            {
+                "tag_name": "nightly-2026-12-06-11cd443",
+                "name": "Nightly 2026-12-06 · 11cd443",
+                "assets": [{"name": desktop, "size": 1}],
+            },
+            {"tag_name": "v0.2.168", "assets": [{"name": desktop, "size": 1}]},
+            {"tag_name": "launcher@0.2.168", "assets": []},
+        ]));
+        assert_eq!(game_releases(&list).len(), 2);
+        let releases = game_releases_with(&list, None, None);
+        assert_eq!(
+            releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
+            ["nightly-2026-12-06-11cd443", "v0.2.168"]
+        );
+        assert!(releases.iter().all(|r| r.asset.is_none() && !r.withdrawn));
+        assert!(installable_updates(&releases).is_empty());
+        assert!(horizon_update(&releases, &[]).is_none());
     }
 
     #[test]

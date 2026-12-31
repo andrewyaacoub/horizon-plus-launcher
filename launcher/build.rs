@@ -28,7 +28,7 @@ fn main() {
             .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
         let number = numeric_version(&version);
         resource
-            .set("ProductName", "Horizon Launcher")
+            .set("ProductName", "Horizon Plus Launcher")
             .set("FileDescription", "Horizon Plus Launcher")
             .set("CompanyName", "Horizon contributors")
             .set("LegalCopyright", "Horizon contributors, LGPL-3.0-or-later")

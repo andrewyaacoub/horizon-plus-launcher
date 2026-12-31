@@ -1,8 +1,11 @@
 //! Choosing the Minecraft folder a preparation reads from: verified signed-in owners prepare from
 //! Horizon's own hash-checked pinned store before falling back to borrowed launcher folders.
 
+#[cfg(any(not(target_os = "android"), test))]
 use super::{incomplete_or_not_found, MinecraftFrom};
+#[cfg(any(not(target_os = "android"), test))]
 use crate::sources;
+#[cfg(any(not(target_os = "android"), test))]
 use std::path::{Path, PathBuf};
 
 /// The Minecraft folder a preparation whose game files are imported already reads: the sounds,
@@ -11,6 +14,7 @@ use std::path::{Path, PathBuf};
 /// chosen folder, and the preparation goes without them, saying so. Before, such a preparation
 /// read the chosen folder as it was, which a Prism Launcher or Modrinth App install does not
 /// keep its assets in: the game was silent and its title screen grey.
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) fn assets_folder(
     resolved: Result<sources::Resolved, String>,
     chosen: &Path,
@@ -53,10 +57,12 @@ impl OwnerDownload {
 }
 
 /// Callback that checks ownership and populates/verifies Horizon's own pinned store.
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) type OwnerDownloader<'a> =
     &'a dyn Fn(&sources::Pins, &Path, sources::Fetch, &dyn Fn(String)) -> OwnerDownload;
 
 /// Inputs to [`prepare_minecraft_dir`].
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) struct PrepareMinecraft<'a> {
     pub(super) chosen: &'a Path,
     pub(super) own: &'a Path,
@@ -72,6 +78,7 @@ pub(super) struct PrepareMinecraft<'a> {
 /// Horizon's own pinned store (`own`, keeping files already present and whole); falls back to
 /// searching borrowed launcher folders (`sources::resolve`) only when `from` is
 /// [`MinecraftFrom::Install`] and no verified signed-in owner is available.
+#[cfg(any(not(target_os = "android"), test))]
 pub(super) fn prepare_minecraft_dir(
     request: &PrepareMinecraft<'_>,
     fetch: sources::Fetch,

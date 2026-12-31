@@ -14,9 +14,12 @@ mod a11y;
 mod agents_page;
 mod blocks;
 mod build_mode;
+#[cfg(feature = "cli")]
 mod cli;
+#[cfg(feature = "cli")]
 mod cli_tools;
 mod collection;
+#[cfg(feature = "cli")]
 mod console;
 mod console_page;
 mod cull;
@@ -24,6 +27,7 @@ mod datapacks_page;
 mod developer_play;
 mod export_page;
 mod frame;
+#[cfg(feature = "cli")]
 mod game_tools;
 mod gamepad;
 mod games_behind;
@@ -63,6 +67,7 @@ mod launch_page;
 mod line_edit;
 mod location_page;
 mod markdown;
+#[cfg(feature = "cli")]
 mod mcp;
 mod microsoft;
 mod mod_icons;

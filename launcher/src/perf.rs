@@ -312,6 +312,7 @@ impl Bench {
 
 /// `horizon-launcher benchmark`: starts the launcher `repeats` times (the first start is the cold
 /// one), each switching pages then resting, times the release list fetch, and writes one report.
+#[cfg(feature = "cli")]
 pub fn benchmark(repeats: usize) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut report = Report::new(Kind::Launcher, app());

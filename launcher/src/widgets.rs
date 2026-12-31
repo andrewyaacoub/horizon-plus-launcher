@@ -921,14 +921,24 @@ pub(crate) fn page_header(title: &str, description: &str, t: &Theme) -> Div {
     if t.glass {
         return glass_ui::page_head(tr(title), tr(description));
     }
+    let layout = touch_layout::current();
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(if layout.touch { 6. } else { 10. }))
         .child(
-            blocks::pixel(36., FontWeight::SEMIBOLD)
-                .text_color(t.ink)
-                .child(tr(title).to_string()),
+            blocks::pixel(
+                if layout.short {
+                    24.
+                } else if layout.narrow {
+                    28.
+                } else {
+                    36.
+                },
+                FontWeight::SEMIBOLD,
+            )
+            .text_color(t.ink)
+            .child(tr(title).to_string()),
         )
         .child(
             text(theme::UI)
@@ -985,9 +995,9 @@ pub(crate) fn slot_row(
         return div()
             .flex()
             .items_center()
-            .gap(px(14.))
-            .px(px(16.))
-            .py(px(12.))
+            .gap(px(if layout.touch { 10. } else { 14. }))
+            .px(px(if layout.touch { 10. } else { 16. }))
+            .py(px(if layout.touch { 6. } else { 12. }))
             .children(slot)
             .child(
                 glass_ui::setting_row(name, detail, right)
@@ -1001,18 +1011,23 @@ pub(crate) fn slot_row(
         .flex()
         .when(layout.touch, |d| d.flex_wrap())
         .items_center()
-        .gap(px(16.))
+        .gap_x(px(if layout.touch { 12. } else { 16. }))
+        .gap_y(px(if layout.touch { 6. } else { 16. }))
         .min_h(px(theme::ROW))
         .mb(px(8.))
-        .px(px(16.))
-        .py(px(12.))
+        .px(px(if layout.touch { 12. } else { 16. }))
+        .py(px(if layout.touch { 6. } else { 12. }))
         .children(slot)
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(if layout.touch && right.is_some() {
+                    132.
+                } else {
+                    0.
+                }))
                 .gap(px(2.))
                 .child(
                     blocks::pixel(16., FontWeight::MEDIUM)
@@ -1027,12 +1042,12 @@ pub(crate) fn slot_row(
                 })),
         )
         .children(right.map(|control| {
-            if layout.narrow {
+            if layout.touch {
                 div()
                     .flex()
+                    .flex_none()
+                    .max_w_full()
                     .flex_wrap()
-                    .w_full()
-                    .min_w_0()
                     .child(control)
                     .into_any_element()
             } else {

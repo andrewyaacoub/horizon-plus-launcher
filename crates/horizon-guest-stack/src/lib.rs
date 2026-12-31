@@ -362,6 +362,12 @@ fn inspect_here() -> Result<(), &'static str> {
     inspect(frame()).map(drop).map_err(|(_, why)| why)
 }
 
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_vendor = "apple",
+    windows
+))]
 const REQUIRED: usize = GUEST_STACK_BYTES + HOST_HEADROOM;
 
 /// A refusal naming what was measured, for the whole stack. Leaked once per refusing thread and
@@ -419,6 +425,12 @@ fn inspect(frame: usize) -> Measured {
         not(any(target_os = "freebsd", target_vendor = "apple")),
         expect(unused_mut, reason = "counted on these two only")
     )]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_vendor = "apple",
+        windows
+    ))]
     let mut enough_from = 0;
     #[cfg(all(
         target_arch = "x86_64",
@@ -1265,10 +1277,40 @@ mod tests {
         assert!(super::on_stack(&mapped, |_| deep_check(512)).is_err());
     }
 
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_vendor = "apple",
+        windows
+    ))]
     #[test]
     fn guest_worker_reserves_the_required_stack() {
         super::builder()
             .spawn(|| super::check_current().unwrap())
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_vendor = "apple",
+        windows
+    )))]
+    #[test]
+    fn guest_worker_refuses_unavailable_stack_inspection() {
+        super::builder()
+            .spawn(|| {
+                for _ in 0..2 {
+                    assert_eq!(
+                        super::check_current(),
+                        Err(
+                            "GuestStackUnavailable: stack inspection is unsupported on this platform"
+                        )
+                    );
+                }
+            })
             .unwrap()
             .join()
             .unwrap();

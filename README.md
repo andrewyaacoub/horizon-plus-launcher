@@ -1,9 +1,10 @@
 # Horizon Plus Launcher
 
-واجهة لانشر باللمس للجوالات والتابلتات على Android ARM64، بالاتجاه الأفقي على الجهتين. هذه نسخة معدّلة من سورس Horizon 0.2.168. يشمل التعديل الواجهة وتشغيلها على Android. تشغيل اللعبة على Android يحتاج مكوّنات منفصلة.
+واجهة لانشر باللمس للجوالات والتابلتات على Android ARM64، تتكيّف مع الوضعين العمودي والأفقي وتحترم قفل تدوير الشاشة في النظام. هذه نسخة معدّلة من سورس Horizon 0.2.168. يشمل التعديل الواجهة وتشغيلها على Android. تشغيل اللعبة على Android يحتاج مكوّنات منفصلة.
 
 - [دليل اللمس والمتطلبات وخطوات البناء](launcher/TOUCH.md)
 - [مشروع Android](launcher/android) · [واجهة Rust](launcher/src/launcher_ui.rs)
+- [إمكانات الكتالوجات وحدود نسخة Android](docs/horizon-plus-mobile-source.md)
 
 The rest of this page describes upstream Horizon. Its downloads and releases belong to the upstream project.
 

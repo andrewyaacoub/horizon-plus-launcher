@@ -73,6 +73,7 @@ impl Launcher {
             .into_iter()
             .map(|(kind, label, _)| {
                 small_tab(format!("mods-tab-{label}").into(), label, kind == open, &t)
+                    .when(layout.touch && kind == open, |d| d.bg(white(0.1)))
                     .child(tr(label).to_string())
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.mods_set_kind(kind);
@@ -80,17 +81,27 @@ impl Launcher {
                     }))
             })
             .collect();
-        let tabs = ui::pill_strip(
-            "mods-kinds",
-            active,
-            layout.target(32.),
-            0.,
-            div().flex().flex_none().items_center().gap(px(4.)),
-            items,
-        )
-        .flex_none();
+        let tabs = if layout.touch {
+            // Keep every content kind visible on a phone, including resource and shader packs.
+            div()
+                .flex()
+                .flex_wrap()
+                .w_full()
+                .gap(px(4.))
+                .children(items)
+        } else {
+            ui::pill_strip(
+                "mods-kinds",
+                active,
+                layout.target(32.),
+                0.,
+                div().flex().flex_none().items_center().gap(px(4.)),
+                items,
+            )
+            .flex_none()
+        };
         let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
-        let header = if wide {
+        let header = if wide && !layout.touch {
             div()
                 .flex()
                 .flex_row()
@@ -110,22 +121,32 @@ impl Launcher {
                 .pt(px(40. - crate::glass::CONTENT_INSET))
                 .mb(px(28.))
                 .child(head.w_full().min_w_0())
-                .child(crate::pad_nav::viewport_scope(
-                    tabs.id("mods-kind-tabs")
-                        .w_full()
-                        .overflow_x_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation()),
-                ))
+                .child(if layout.touch {
+                    tabs.into_any_element()
+                } else {
+                    crate::pad_nav::viewport_scope(
+                        tabs.id("mods-kind-tabs")
+                            .w_full()
+                            .overflow_x_scroll()
+                            .on_scroll(|_, _, cx| cx.stop_propagation()),
+                    )
+                    .into_any_element()
+                })
         };
 
         // A project's own page replaces the two cards, as before.
         if let Some(project) = self.mods_project_page(cx) {
-            return div().flex().flex_col().child(header).child(
-                crate::glass::plate(radius::PANEL)
-                    .p(px(20.))
-                    .children(self.mods_busy_plate())
-                    .child(project),
-            );
+            return div()
+                .flex()
+                .flex_col()
+                .child(header)
+                .children(self.mods_platform_notice())
+                .child(
+                    crate::glass::plate(radius::PANEL)
+                        .p(px(20.))
+                        .children(self.mods_busy_plate())
+                        .child(project),
+                );
         }
 
         let source_controls = self.mods_source_switch(cx).map(|switch| {
@@ -213,14 +234,20 @@ impl Launcher {
             more.push(card(self.github_panel(cx)));
         }
         more.extend(self.mods_installed_list(cx).map(card));
-        div().flex().flex_col().child(header).child(cards).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(10.))
-                .mt(px(10.))
-                .children(more),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .child(header)
+            .children(self.mods_platform_notice())
+            .child(cards)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .mt(px(10.))
+                    .children(more),
+            )
     }
 
     /// The sort picker matches the search field's height and opens above the results.
@@ -327,6 +354,9 @@ impl Launcher {
 
     /// The search's results as the mockup's rows (`ROW`): a click picks one for the card beside.
     fn glass_mods_list(&mut self, cx: &mut Context<Self>) -> Div {
+        let layout = crate::touch_layout::current();
+        let compact = layout.touch && layout.content_width() < 600.;
+        let open_project = layout.touch && self.window_width < crate::glass_home::SIDE_BY_SIDE;
         let t = self.theme;
         let m = &self.mods;
         if let Some(e) = &m.error {
@@ -527,13 +557,14 @@ impl Launcher {
                     ));
                 }
             }
-            let id = p.id.clone();
+            let project = p.clone();
             ui::row(
                 SharedString::from(format!("mods-row-{}", p.id)),
                 picked.as_deref() == Some(p.id.as_str()),
                 12.,
                 &t,
             )
+            .when(compact, |d| d.flex_wrap())
             .px(px(12.))
             .py(px(10.))
             .child(div().flex_none().size(px(40.)).child(icon))
@@ -543,6 +574,7 @@ impl Launcher {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
+                    .when(compact, |d| d.min_w(px(180.)))
                     .child(
                         div()
                             .flex()
@@ -570,8 +602,16 @@ impl Launcher {
             .child(right.flex_none())
             .child(action)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.mods.picked = Some(id.clone());
+                this.mods.picked = Some(project.id.clone());
                 this.mods.confirm_remove = None;
+                // A narrow page stacks the preview after the whole list. Open the project's
+                // existing page so a tap immediately shows its details and actions.
+                if open_project {
+                    this.mods_open(project.clone());
+                    this.content_scroll
+                        .handle
+                        .set_offset(gpui::point(px(0.), px(0.)));
+                }
                 cx.notify();
             }))
         };

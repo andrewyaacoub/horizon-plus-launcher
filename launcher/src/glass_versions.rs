@@ -474,24 +474,29 @@ impl Launcher {
             .gap(px(8.))
             .child(refresh)
             .child(import);
-        let mut page = div().flex().flex_col().child(head).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .when(layout.touch, |d| d.flex_wrap())
-                .gap(px(16.))
-                .mb(px(10.))
-                .child(
-                    ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
-                    }),
-                )
-                .child(actions),
-        );
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .children(self.versions_platform_notice())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(layout.touch, |d| d.flex_wrap())
+                    .gap(px(16.))
+                    .mb(px(10.))
+                    .child(
+                        ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
+                            d.child(trf(
+                                "Installed versions use {size}.",
+                                &[("size", &megabytes(used))],
+                            ))
+                        }),
+                    )
+                    .child(actions),
+            );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
             .children(self.local_build_sections(on_disk, cx));

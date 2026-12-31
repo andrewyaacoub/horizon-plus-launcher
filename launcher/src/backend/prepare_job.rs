@@ -240,6 +240,7 @@ fn run(
 // lifetime with their owner. Pass OS strings so paths need not be UTF-8.
 const WORKER: &str = "--horizon-prepare-worker";
 
+#[cfg(not(target_os = "android"))]
 pub(super) fn linked(root: &Path, minecraft: &Path) -> Result<Command, String> {
     let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
     cmd.arg(WORKER).arg(root).arg(minecraft);
@@ -317,6 +318,7 @@ fn read_pipe(
 
 /// Version probes produce a short stdout/stderr pair. Keep the two streams
 /// separate, as Java reports its version on stderr and javac uses stdout.
+#[cfg(not(target_os = "android"))]
 pub(super) fn probe(cmd: Command, stop: &Stop<'_>) -> io::Result<std::process::Output> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();

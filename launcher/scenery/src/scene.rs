@@ -53,6 +53,8 @@ const MARGIN: i32 = 20;
 const WIDE_SUN: (f64, f64, f64) = (0.72, 1.1, 0.1);
 /// The website draws a frame when 31 ms have passed since the last.
 const TICK: Duration = Duration::from_millis(31);
+/// A phone's performance mode leaves more time between decorative scene frames.
+const MOBILE_TICK: Duration = Duration::from_millis(100);
 /// How long the scene keeps moving after the window loses focus.
 const UNFOCUSED: Duration = Duration::from_secs(10);
 
@@ -820,6 +822,8 @@ pub struct Scene {
     /// Performance mode: a quarter-resolution sky, a box blur, resizes baked in the background
     /// and no frame per mouse move.
     fast: bool,
+    /// A full-page Settings view covers the scene on touch screens.
+    visible: bool,
 }
 
 impl Default for Scene {
@@ -845,6 +849,7 @@ impl Scene {
             baking: false,
             blurring: false,
             fast: false,
+            visible: true,
         }
     }
 
@@ -870,6 +875,18 @@ impl Scene {
         if self.fast != fast {
             self.fast = fast;
             self.backdrop_for = None;
+            cx.notify();
+        }
+    }
+
+    /// Stop the scene's timer and clock while an opaque page covers it.
+    pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible != visible {
+            self.visible = visible;
+            if !visible {
+                self.clock.set(false, Instant::now());
+                self.last = None;
+            }
             cx.notify();
         }
     }
@@ -910,7 +927,7 @@ impl Scene {
         window: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        if motion() == Motion::Still {
+        if !self.visible || motion() == Motion::Still {
             return;
         }
         let w = f64::from(f32::from(window.width)).max(1.);
@@ -919,9 +936,9 @@ impl Scene {
             f64::from(f32::from(at.x)) / w * 2. - 1.,
             f64::from(f32::from(at.y)) / h * 2. - 1.,
         );
-        // The 31 ms timer already draws the new target; a frame per mouse event only restarts
-        // a scene that stopped (unfocused for over 10 s), which performance mode skips.
-        if !self.fast || !self.waking {
+        // The timer already draws the new target. Only a stopped scene needs another frame
+        // here, so fast pointer events cannot add scene frames between timer ticks.
+        if !self.waking {
             cx.notify();
         }
     }
@@ -935,7 +952,9 @@ impl Scene {
             cx.background_executor().timer(after).await;
             let _ = this.update(cx, |this, cx| {
                 this.waking = false;
-                cx.notify();
+                if this.visible {
+                    cx.notify();
+                }
             });
         })
         .detach();
@@ -946,6 +965,9 @@ impl Render for Scene {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for image in self.replaced.drain(..) {
             let _ = window.drop_image(image);
+        }
+        if !self.visible {
+            return div().absolute().top_0().left_0().size_full();
         }
         let viewport = window.viewport_size();
         let (width, height) = (
@@ -963,16 +985,8 @@ impl Render for Scene {
             let baked = Baked::new(width, height, scale, self.tint, self.fast);
             self.install(baked);
         }
-        // Performance mode: the cheap bake runs right here, so a new accent reaches the
-        // background in the same frame as the buttons (0 ms, as on the components).
-        let stale_look = self
-            .baked
-            .as_ref()
-            .is_some_and(|b| b.tint != self.tint || b.fast != self.fast);
-        if self.fast && stale_look {
-            let baked = Baked::new(width, height, scale, self.tint, self.fast);
-            self.install(baked);
-        }
+        // After the first picture, accent and performance changes share the same worker as
+        // resizes. Rebuilding even the cheaper sky inside a click handler can hold up taps.
         if !self.baking
             && self
                 .baked
@@ -1035,7 +1049,14 @@ impl Render for Scene {
         self.view.1 += (self.target.1 - self.view.1) * ease;
         let time = self.clock.at(now).as_secs_f64();
         if run {
-            self.wake(TICK, cx);
+            self.wake(
+                if self.fast && cfg!(any(target_os = "android", target_os = "ios")) {
+                    MOBILE_TICK
+                } else {
+                    TICK
+                },
+                cx,
+            );
         }
 
         let baked = self.baked.as_ref().expect("baked above");

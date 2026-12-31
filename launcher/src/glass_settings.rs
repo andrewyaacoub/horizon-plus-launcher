@@ -133,14 +133,15 @@ fn card() -> Div {
 /// Section `i`'s card, under its heading: the section's icon in the accent and its name.
 fn section(i: usize) -> Div {
     let (label, icon) = SECTIONS[i];
+    let touch = crate::touch_layout::current().touch;
     card().child(
         div()
             .flex()
             .items_center()
             .gap(px(10.))
-            .px(px(14.))
-            .pt(px(12.))
-            .pb(px(4.))
+            .px(px(if touch { 10. } else { 14. }))
+            .pt(px(if touch { 8. } else { 12. }))
+            .pb(px(if touch { 2. } else { 4. }))
             .child(ui::icon(icon, 18., ui::color(ui::look().accent)))
             .child(
                 ui::text(17., FontWeight::SEMIBOLD, ink::FULL)
@@ -153,6 +154,7 @@ fn section(i: usize) -> Div {
 /// A tile (the mockup's `AboutTile`, `rounded-[14px] bg-white/[0.045] p-5`): its lead, name, a
 /// line under it and what it does.
 fn tile(lead: AnyElement, title: String, note: String, action: AnyElement) -> Div {
+    let touch = crate::touch_layout::current().touch;
     div()
         .flex()
         .flex_col()
@@ -160,11 +162,11 @@ fn tile(lead: AnyElement, title: String, note: String, action: AnyElement) -> Di
         .min_w(px(140.))
         .rounded(px(radius::LARGE))
         .bg(white(0.045))
-        .p(px(20.))
+        .p(px(if touch { 12. } else { 20. }))
         .child(div().child(lead))
         .child(
             ui::text(15., FontWeight::SEMIBOLD, ink::FULL)
-                .mt(px(16.))
+                .mt(px(if touch { 10. } else { 16. }))
                 .child(title),
         )
         .child(
@@ -173,7 +175,13 @@ fn tile(lead: AnyElement, title: String, note: String, action: AnyElement) -> Di
                 .truncate()
                 .child(note),
         )
-        .child(div().mt(px(16.)).flex().items_start().child(action))
+        .child(
+            div()
+                .mt(px(if touch { 10. } else { 16. }))
+                .flex()
+                .items_start()
+                .child(action),
+        )
 }
 
 /// The scroll spy: which section is being read, given each section's top from the pane's top
@@ -240,6 +248,7 @@ impl Launcher {
         } else {
             self.window_width >= crate::glass_home::COMPACT
         };
+        let inline_nav = layout.short && !layout.narrow;
         let items: Vec<Stateful<Div>> = if searching {
             hits.iter()
                 .enumerate()
@@ -314,13 +323,17 @@ impl Launcher {
             div()
                 .flex()
                 .flex_col()
+                .when(inline_nav, |d| {
+                    d.flex_row().items_center().pr(px(52.)).mt(px(4.))
+                })
                 .flex_none()
                 .w_full()
                 .gap(px(if layout.short { 4. } else { 8. }))
-                // On short screens the search field shares a line with Close.
+                // Landscape keeps search, section navigation and Close on one line.
                 .child(
                     div()
-                        .when(layout.short, |d| d.pr(px(52.)).mt(px(4.)))
+                        .when(inline_nav, |d| d.w(px(180.)).flex_none())
+                        .when(layout.short && !inline_nav, |d| d.pr(px(52.)).mt(px(4.)))
                         .child(field),
                 )
                 .child(crate::pad_nav::viewport_scope(
@@ -328,7 +341,8 @@ impl Launcher {
                         .id("settings-nav-strip")
                         .flex()
                         .flex_none()
-                        .w_full()
+                        .when(inline_nav, |d| d.flex_1().min_w_0())
+                        .when(!inline_nav, |d| d.w_full())
                         .flex_row()
                         .overflow_x_scroll()
                         .on_scroll(|_, _, cx| cx.stop_propagation())
@@ -383,7 +397,8 @@ impl Launcher {
                     sections
                         .into_iter()
                         .map(|section| section.when(layout.touch, |d| d.flex_none())),
-                ),
+                )
+                .child(crate::glass::content_paint_ack()),
         );
         let content = if wide {
             div()
@@ -416,7 +431,7 @@ impl Launcher {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .h(px(if layout.touch { 56. } else { 64. }))
+                    .h(px(if layout.touch { 48. } else { 64. }))
                     .pr(px(48.))
                     .child(
                         ui::text(22., FontWeight::SEMIBOLD, ink::FULL)
@@ -642,7 +657,12 @@ impl Launcher {
             .bg(white(0.08))
             .child(ui::icon("computer", 21., white(0.8)))
             .into_any_element();
-        let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
+        let layout = crate::touch_layout::current();
+        let wide = if layout.touch {
+            layout.settings_pane_width(!layout.drawer) >= 560.
+        } else {
+            self.window_width >= crate::glass_home::SIDE_BY_SIDE
+        };
         div()
             .flex()
             .when(wide, |d| d.flex_row())

@@ -92,6 +92,17 @@ impl Layout {
     pub fn popup_height(self, top: f32) -> f32 {
         (self.height - top - 8.).max(0.)
     }
+
+    /// Touch settings fill the safe viewport. Desktop settings sit inside a capped dialog.
+    pub fn settings_pane_width(self, sidebar: bool) -> f32 {
+        let margin = if self.touch { self.gutter } else { 24. };
+        let inner = if self.touch {
+            self.width - 2. * margin
+        } else {
+            (self.width - 2. * margin).min(960.) - 36.
+        };
+        (inner - if sidebar { 232. } else { 0. }).max(0.)
+    }
 }
 
 // Set once per render, like the current glass palette. Each window supplies its own size.
@@ -174,6 +185,21 @@ mod tests {
     }
 
     #[test]
+    fn detected_platform_uses_the_matching_touch_targets_and_page_geometry() {
+        let touch = native_or_preview();
+        let layout = begin(390., 844., touch, 80., 32.);
+        let expected_touch = cfg!(any(target_os = "android", target_os = "ios"))
+            || std::env::var("HORIZON_LAUNCHER_TOUCH").as_deref() == Ok("1");
+        assert_eq!(layout.touch, expected_touch);
+        assert_eq!(layout.drawer, expected_touch);
+        assert_eq!(layout.target(32.), if expected_touch { 48. } else { 32. });
+        assert_eq!(
+            layout.content_width(),
+            if expected_touch { 374. } else { 246. }
+        );
+    }
+
+    #[test]
     fn cutout_insets_use_logical_pixels_and_preserve_the_remaining_page() {
         let safe = SafeArea::new(800., 360., 3., [96, 0, 0, 0]);
         assert_eq!(safe.left, 32.);
@@ -208,5 +234,25 @@ mod tests {
         let layout = begin(0., 0., true, 80., 32.);
         assert_eq!(layout.content_width(), 0.);
         assert_eq!(layout.popup_height(52.), 0.);
+        assert_eq!(layout.settings_pane_width(false), 0.);
+    }
+
+    #[test]
+    fn settings_controls_fit_the_pane_after_rotation_and_sidebar_changes() {
+        for (width, height, expected) in [
+            (320., 780., 304.),
+            (390., 844., 374.),
+            (800., 360., 784.),
+            (800., 1280., 768.),
+            (1024., 768., 760.),
+            (1280., 800., 1016.),
+        ] {
+            let layout = begin(width, height, true, 80., 32.);
+            let pane = layout.settings_pane_width(!layout.drawer);
+            assert_eq!(pane, expected, "{width} × {height}");
+            // A 132 px label and a 48 px switch target fit beside each other,
+            // including the card, row padding and the space between them.
+            assert!(pane >= 12. + 20. + 132. + 12. + 48.);
+        }
     }
 }

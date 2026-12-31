@@ -3,8 +3,8 @@ use super::*;
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme;
         if specimen::wanted() {
+            let t = self.theme;
             return div()
                 .flex()
                 .flex_col()
@@ -17,6 +17,7 @@ impl Render for Launcher {
         if std::mem::take(&mut self.restyle) {
             self.theme = self.settings_theme(window);
         }
+        let t = self.theme;
         glass_ui::set_on(self.theme.glass);
         glass_ui::set_light(!self.theme.dark);
         glass::set_light(!self.theme.dark);
@@ -86,19 +87,27 @@ impl Render for Launcher {
         self.window_width = safe.width;
         self.window_long_side = safe.width.max(safe.height);
         self.scale_factor = window.scale_factor();
+        // Touch Settings uses the whole safe viewport. Its own pane handles scrolling, and
+        // the covered page keeps its state without rebuilding for every switch or search key.
+        let touch_settings = t.glass && layout.touch && self.page == Page::Settings;
+        let rains = rains && !touch_settings;
         let shown = if t.glass && self.page == Page::Settings {
             self.behind
         } else {
             self.page
         };
-        let content = match shown {
-            Page::Play => self.play_page(cx),
-            Page::Versions => self.versions_page(cx),
-            Page::Mods => self.mods_page(cx),
-            Page::Servers => self.servers_page(cx),
-            Page::Wardrobe => self.wardrobe_page(cx),
-            Page::Shop => self.shop_page(cx),
-            Page::Settings => self.settings_page(cx),
+        let content = if touch_settings {
+            div()
+        } else {
+            match shown {
+                Page::Play => self.play_page(cx),
+                Page::Versions => self.versions_page(cx),
+                Page::Mods => self.mods_page(cx),
+                Page::Servers => self.servers_page(cx),
+                Page::Wardrobe => self.wardrobe_page(cx),
+                Page::Shop => self.shop_page(cx),
+                Page::Settings => self.settings_page(cx),
+            }
         };
         // The new page fades in and rises a few pixels, as the website's tabs do (`hzl-pop`).
         let content = div()
@@ -129,7 +138,7 @@ impl Render for Launcher {
             self.wardrobe_marks.free_replaced(window);
             self.shop.free_replaced(window);
         }
-        let painted = (!sunset).then(|| {
+        let painted = (!sunset && !touch_settings).then(|| {
             let (night, size) = (t.night, (size.width.into(), size.height.into()));
             // A new blur, size or theme is blurred on a worker; the plates keep the last one
             // until it is ready, so dragging Blur never holds a frame.
@@ -153,6 +162,7 @@ impl Render for Launcher {
         let pushed = Pushed {
             keep,
             performance,
+            scene_visible: sunset && !touch_settings,
             tint,
             blur,
             rains,
@@ -169,6 +179,7 @@ impl Render for Launcher {
         if self.pushed != Some(pushed) {
             self.pushed = Some(pushed);
             self.scene.update(cx, |scene, cx| {
+                scene.set_visible(pushed.scene_visible, cx);
                 scene.set_performance(performance, cx);
                 scene.set_look(tint, blur, cx);
             });
@@ -182,13 +193,17 @@ impl Render for Launcher {
         }
         // Dark: the glass frame over the scene, grounded on one pane; Light keeps the night one
         // over the dawn.
-        let topbar = if t.glass {
-            self.glass_topbar(window, cx)
-        } else {
-            self.topbar(cx)
-        };
+        let topbar = (!touch_settings).then(|| {
+            if t.glass {
+                self.glass_topbar(window, cx)
+            } else {
+                self.topbar(cx)
+            }
+        });
         // Don't register focus or hover handlers for an invisible drawer.
-        let sidebar = if layout.drawer && !self.rail.drawer_open {
+        let sidebar = if touch_settings {
+            None
+        } else if layout.drawer && !self.rail.drawer_open {
             self.load_packs();
             None
         } else if t.glass {
@@ -196,13 +211,17 @@ impl Render for Launcher {
         } else {
             Some(self.sidebar(window, cx).into_any_element())
         };
-        let row_menu = if t.glass {
+        let row_menu = if t.glass && !touch_settings {
             self.row_menu(window, cx)
         } else {
             None
         };
         // Past the page's top or end it is pulled a little further, then springs back.
-        let pull = self.rubber.shown(window);
+        let pull = if touch_settings {
+            0.
+        } else {
+            self.rubber.shown(window)
+        };
         let page = self
             .content_scroll
             .wrap_watching(
@@ -340,6 +359,10 @@ impl Render for Launcher {
                 crate::pad_nav::cancel_pointer_follow();
             })
             .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
+                if this.theme.glass && this.page == Page::Settings && touch_layout::current().touch
+                {
+                    return;
+                }
                 let size = window.viewport_size();
                 this.scene
                     .update(cx, |scene, cx| scene.point(ev.position, size, cx));
@@ -354,13 +377,15 @@ impl Render for Launcher {
             .overflow_hidden()
             // First, so it takes a wheel notch before any scroll area does.
             .child(glide::wheel())
-            .child(if layout.drawer {
+            .child(if touch_settings {
+                self.touch_settings_page(cx)
+            } else if layout.drawer {
                 let body = div()
                     .relative()
                     .flex()
                     .flex_col()
                     .size_full()
-                    .child(topbar)
+                    .children(topbar)
                     .child(page);
                 if let Some(sidebar) = sidebar {
                     body.child(
@@ -408,7 +433,7 @@ impl Render for Launcher {
                     .size_full()
                     // The bar and the rail are one solid frame along the window's top and left;
                     // the page lies on the scene inside it, its corner rounded into the frame.
-                    .child(topbar)
+                    .children(topbar)
                     // The page keeps the collapsed rail's room; the rail opens over it, so the
                     // page never moves or squeezes when the pointer reaches for an instance.
                     .child(
@@ -444,7 +469,7 @@ impl Render for Launcher {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .child(topbar)
+                        .children(topbar)
                         .child(page),
                 )
             });
@@ -459,7 +484,7 @@ impl Render for Launcher {
         if let Some(dialog) = self.instance_dialog(cx) {
             root = root.child(dialog);
         }
-        if t.glass {
+        if t.glass && !layout.touch {
             // Settings eases in over the page it opened from, and back out as it closes.
             let open = self.page == Page::Settings;
             let p = motion::toward("settings-dialog", open, motion::PAGE);
@@ -517,6 +542,7 @@ impl Render for Launcher {
 pub(crate) struct Pushed {
     keep: rain::Keep,
     performance: bool,
+    scene_visible: bool,
     tint: Option<u32>,
     blur: f32,
     rains: bool,
@@ -526,6 +552,44 @@ pub(crate) struct Pushed {
 }
 
 impl Launcher {
+    fn touch_settings_page(&mut self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let layout = touch_layout::current();
+        let body = self.settings_page(cx);
+        let close = glass_ui::icon_button(
+            "touch-settings-close",
+            tr("Close"),
+            "cancel-01",
+            layout.target(36.),
+            18.,
+            horizon_theme::glass::radius::CONTROL,
+            false,
+            &t,
+        )
+        .tooltip(glass_ui::tip(tr("Close")))
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.go(this.behind);
+            cx.notify();
+        }));
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .bg(t.page)
+            .occlude()
+            .p(px(layout.gutter))
+            .child(body)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(layout.gutter))
+                    .right(px(layout.gutter))
+                    .child(close),
+            )
+    }
+
     // Android maps Back to Escape. Dialogs handle it before transient menus and navigation.
     fn touch_back(&mut self) -> bool {
         if !touch_layout::current().touch {

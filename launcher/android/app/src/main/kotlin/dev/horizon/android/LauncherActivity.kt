@@ -51,6 +51,7 @@ class LauncherActivity : NativeActivity() {
     private var editing = false
     private var picking: Long? = null
     private var exporting: File? = null
+    private var taskLabel: String? = null
 
     override fun onCreate(state: Bundle?) {
         // NativeActivity starts the Rust thread during super.onCreate().
@@ -67,7 +68,9 @@ class LauncherActivity : NativeActivity() {
         configureFullscreen()
         val content = requireNotNull(findViewById<View>(android.R.id.content))
         if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false)
+            // Android 15 enforces edge-to-edge for target SDK 35. Older releases need
+            // the compatibility call, whose API was deprecated once that became automatic.
+            if (Build.VERSION.SDK_INT < 35) configureLegacyEdgeToEdge()
             content.setOnApplyWindowInsetsListener { view, insets ->
                 // Only the keyboard resizes the native surface. System bars overlay the
                 // scene when swiped in, and cutout safety is applied to the Rust controls.
@@ -104,6 +107,11 @@ class LauncherActivity : NativeActivity() {
         surface.holder.addCallback(this)
         surface.isFocusableInTouchMode = true
         addContentView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureLegacyEdgeToEdge() {
+        window.setDecorFitsSystemWindows(false)
     }
 
     @Suppress("DEPRECATION")
@@ -395,8 +403,17 @@ class LauncherActivity : NativeActivity() {
             thousandths in 1..1000 -> title + " " + (thousandths / 10) + "%"
             else -> title
         }
-        setTaskDescription(ActivityManager.TaskDescription(label))
+        if (taskLabel != label) {
+            taskLabel = label
+            val description = if (Build.VERSION.SDK_INT >= 33) {
+                ActivityManager.TaskDescription.Builder().setLabel(label).build()
+            } else legacyTaskDescription(label)
+            setTaskDescription(description)
+        }
     }
+
+    @Suppress("DEPRECATION")
+    private fun legacyTaskDescription(label: String) = ActivityManager.TaskDescription(label)
 
     // The launcher-only app has no separate game process to ask about.
     fun crash(): ByteArray? = null

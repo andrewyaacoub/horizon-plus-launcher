@@ -8,7 +8,15 @@ description = "Downloads, prepares and starts Horizon builds"
 [workspace]
 
 [features]
+default = ["cli"]
+# The NativeActivity entry point does not parse terminal commands or host an MCP server.
+cli = []
 android-ui = []
+
+[[bin]]
+name = "horizon-launcher"
+path = "src/main.rs"
+required-features = ["cli"]
 
 # A library target alongside the existing executable and backend library. Cargo
 # supplies the same dependencies and lockfile to both versions of the window.

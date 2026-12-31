@@ -2465,6 +2465,15 @@ impl Launcher {
         self.mods.entry(p).is_some()
     }
 
+    pub(super) fn mods_platform_notice(&self) -> Option<Div> {
+        cfg!(target_os = "android").then(|| {
+            notice(
+                tr("Browse catalogs and manage packs in this app's storage. This Android package has no game runtime or native mod compiler. Compatibility labels describe the selected game build and do not confirm Android support.").into(),
+                &self.theme,
+            )
+        })
+    }
+
     pub(super) fn mods_page(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         self.mods_load();
@@ -2520,12 +2529,14 @@ impl Launcher {
             .children(self.mods_target_line(cx));
         // The kinds are inventory tabs on the panel that holds the open one.
         let body = blocks::panel(&t).flex().flex_col().gap(px(24.)).p(px(20.));
+        let platform_notice = self.mods_platform_notice();
         let page = |body: Div| {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(32.))
                 .child(header)
+                .children(platform_notice)
                 .child(div().flex().flex_col().child(kinds).child(body))
         };
         if let Some(project) = self.mods_project_page(cx) {

@@ -15,6 +15,15 @@ fn unlisted_version(releases: &Load<Vec<Release>>, tag: &str) -> bool {
 }
 
 impl Launcher {
+    pub(super) fn versions_platform_notice(&self) -> Option<Div> {
+        cfg!(target_os = "android").then(|| {
+            notice(
+                tr("Downloads and automatic installation require a build for this platform. Imported builds must pass the launcher's checks. This Android package does not include a game runtime.").into(),
+                &self.theme,
+            )
+        })
+    }
+
     /// Join a friend: a code field and Join, which starts the game straight
     /// into the friend's world (errors show in the game).
     /// Plays the selected instance straight into a world (`--world`) or a server (`--server`):
@@ -275,6 +284,7 @@ impl Launcher {
             .flex_col()
             .gap(px(32.))
             .child(header)
+            .children(self.versions_platform_notice())
             .child(
                 div()
                     .flex()

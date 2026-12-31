@@ -89,29 +89,8 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // Some large-screen and multi-window configurations override the activity's
-        // orientation. Keep the same launcher entity alive until the window is wide.
-        #[cfg(target_os = "android")]
-        {
-            let size = _window.viewport_size();
-            if size.height >= size.width {
-                return div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .items_center()
-                    .gap(gpui::px(12.))
-                    .p(gpui::px(16.))
-                    .bg(gpui::rgb(0x101824))
-                    .text_color(gpui::rgb(0xf2f6ff))
-                    .text_center()
-                    .child(horizon_launcher::DISPLAY_NAME)
-                    .child(crate::tr(
-                        "Rotate your device or widen the window to use landscape mode.",
-                    ));
-            }
-        }
+        // Responsive pages handle portrait, landscape and multi-window sizes while the
+        // same launcher entity retains navigation and scroll state across rotation.
         div()
             .relative()
             .size_full()

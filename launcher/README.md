@@ -1,4 +1,11 @@
-# Horizon launcher
+# Horizon Plus Launcher
+
+This fork adapts the Horizon 0.2.168 launcher interface for Android ARM64 phones and tablets.
+The Android project packages the launcher interface and keeps the upstream version and mod catalogs.
+It includes no Android game runtime or native mod compiler. See the
+[mobile source notes](../docs/horizon-plus-mobile-source.md) and [touch guide](TOUCH.md).
+
+The documentation below describes the upstream desktop launcher's features.
 
 A small desktop app that installs Horizon builds, prepares them from your own copy of
 Minecraft, and starts the client or a dedicated server. Built with [GPUI Fast](https://github.com/longbridge/gpui-fast),

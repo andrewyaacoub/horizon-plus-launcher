@@ -325,7 +325,7 @@ pub(crate) fn snapshot(command: &mut Command) {
 /// How long a game may take to answer the launcher. macOS checks all of a new program before its
 /// first start: about 3 s for the game's 220 MB on a fast Mac, over 10 s on a busy one. A game
 /// that ends instead is noticed at once.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "android")))]
 const ANSWER: std::time::Duration =
     std::time::Duration::from_secs(if cfg!(target_os = "macos") { 60 } else { 10 });
 

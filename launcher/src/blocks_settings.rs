@@ -4,6 +4,7 @@ use super::*;
 impl Launcher {
     pub(crate) fn settings_page(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let layout = touch_layout::current();
         let toggle = switch("auto-install", self.settings.auto_install(), &t).on_click(
             cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.settings.install_new_versions = Some(!this.settings.auto_install());
@@ -220,12 +221,14 @@ impl Launcher {
         }
         let (accounts, n) = self.account_rows(cx);
         let group = |label: &'static str, icon: &'static str| {
-            section_title(label, icon, &t).mt(px(20.)).mb(px(12.))
+            section_title(label, icon, &t)
+                .mt(px(if layout.touch { 12. } else { 20. }))
+                .mb(px(if layout.touch { 8. } else { 12. }))
         };
         div()
             .flex()
             .flex_col()
-            .gap(px(32.))
+            .gap(px(if layout.touch { 16. } else { 32. }))
             .child(page_header(
                 "Settings",
                 "Accounts, updates, and the launcher itself.",

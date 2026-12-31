@@ -106,27 +106,21 @@ pub fn flat() -> bool {
     FLAT.get()
 }
 
-/// A Settings row (`SettingRow`): the name in 15 px semibold, its note in 13 px on 1.5 at 60 %,
-/// the control on the right, 40 px away; 16 px around, no fill. On a window too narrow for both,
-/// the control wraps under the name (12 px below it), which keeps at least 240 px.
+/// A Settings row with the control beside its label. Wider controls wrap when needed.
 pub fn setting_row(
     title: impl IntoElement,
     note: Option<gpui::AnyElement>,
     control: Option<gpui::AnyElement>,
 ) -> Div {
     let layout = crate::touch_layout::current();
-    let control = match control {
-        Some(c) if layout.narrow => return setting_row_stacked(title, note, c),
-        other => other,
-    };
     div()
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(px(40.))
-        .gap_y(px(12.))
-        .px(px(14.))
-        .py(px(13.))
+        .gap_x(px(if layout.touch { 12. } else { 40. }))
+        .gap_y(px(if layout.touch { 6. } else { 12. }))
+        .px(px(if layout.touch { 10. } else { 14. }))
+        .py(px(if layout.touch { 6. } else { 13. }))
         .rounded(px(12.))
         .relative()
         .child(back_edge(12., 0.03))
@@ -135,8 +129,8 @@ pub fn setting_row(
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w(px(if layout.narrow { 0. } else { 240. }))
-                .gap(px(4.))
+                .min_w(px(if layout.touch { 132. } else { 240. }))
+                .gap(px(if layout.touch { 2. } else { 4. }))
                 .child(
                     text(14.5, FontWeight::SEMIBOLD, ink::FULL)
                         .line_height(px(20.))
@@ -167,12 +161,13 @@ pub fn setting_row_stacked(
     note: Option<gpui::AnyElement>,
     control: gpui::AnyElement,
 ) -> Div {
+    let layout = crate::touch_layout::current();
     div()
         .flex()
         .flex_col()
-        .gap(px(16.))
-        .px(px(14.))
-        .py(px(13.))
+        .gap(px(if layout.touch { 8. } else { 16. }))
+        .px(px(if layout.touch { 10. } else { 14. }))
+        .py(px(if layout.touch { 6. } else { 13. }))
         .rounded(px(12.))
         .relative()
         .child(back_edge(12., 0.03))
@@ -180,7 +175,7 @@ pub fn setting_row_stacked(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
+                .gap(px(if layout.touch { 2. } else { 4. }))
                 .child(
                     text(14.5, FontWeight::SEMIBOLD, ink::FULL)
                         .line_height(px(20.))
@@ -197,9 +192,7 @@ pub fn setting_row_stacked(
             div()
                 .w_full()
                 .min_w_0()
-                .when(crate::touch_layout::current().narrow, |d| {
-                    d.flex().flex_wrap()
-                })
+                .when(layout.touch, |d| d.flex().flex_wrap())
                 .child(control),
         )
 }
@@ -1402,7 +1395,11 @@ pub fn empty() -> Div {
     text(14., FontWeight::NORMAL, ink::NOTE)
         .line_height(px(21.))
         .px(px(12.))
-        .py(px(40.))
+        .py(px(if crate::touch_layout::current().touch {
+            24.
+        } else {
+            40.
+        }))
 }
 
 /// The line over a tab's list (`px-3 pb-2`): its note at 13 px, white at 60 %, then buttons.
@@ -1460,7 +1457,7 @@ pub fn field(focused: bool, invalid: bool) -> Div {
         .relative()
         .flex()
         .items_center()
-        .h(px(FIELD_HEIGHT))
+        .h(px(crate::touch_layout::current().target(FIELD_HEIGHT)))
         .px(px(16.))
         .cut_straight()
         .rounded(px(radius::ROW))
@@ -1528,6 +1525,8 @@ pub(super) fn toggle_face(
                 .opacity(lit),
         )
         .child(knob);
+    #[cfg(all(test, debug_assertions))]
+    let d = d.debug_selector(move || format!("{id}-track"));
     crate::switch_target(a11y_id, d, on)
 }
 
@@ -1869,32 +1868,42 @@ pub fn segments<T: Copy + PartialEq + 'static>(
     seg.children(pill)
 }
 
-/// A page's head (`PageHead`): its title in Bricolage, 46 px at this width
-/// (`clamp(2.25rem, 3.6vw, 3rem)`), its note under it at 15 px on 1.55, white at 70 %, at most
-/// 62 characters wide; 40 px above, 28 below.
+/// A page head with a Bricolage title and a quieter note. Touch layouts reduce the title
+/// and surrounding space so the content stays visible on short screens.
 pub fn page_head(title: impl Into<SharedString>, note: impl Into<SharedString>) -> Div {
     let note: SharedString = note.into();
+    let layout = crate::touch_layout::current();
     div()
         .flex()
         .flex_col()
-        .pt(px(28. - crate::glass::CONTENT_INSET))
-        .mb(px(20.))
+        .pt(px(if layout.touch {
+            4.
+        } else {
+            28. - crate::glass::CONTENT_INSET
+        }))
+        .mb(px(if layout.touch { 12. } else { 20. }))
         .child(
             // A compact title: the page's content, not its name, gets the height.
             div()
                 .font_family(horizon_theme::glass::DISPLAY_FONT)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(32.))
-                .line_height(px(36.))
+                .text_size(px(if layout.short {
+                    24.
+                } else if layout.narrow {
+                    28.
+                } else {
+                    32.
+                }))
+                .line_height(px(if layout.short { 28. } else { 36. }))
                 .text_color(white(ink::FULL))
                 .child(title.into()),
         )
         .when(!note.is_empty(), |d| {
             d.child(
                 text(14., FontWeight::NORMAL, ink::BODY)
-                    .mt(px(8.))
+                    .mt(px(if layout.touch { 6. } else { 8. }))
                     .max_w(px(615.))
-                    .line_height(px(23.25))
+                    .line_height(px(if layout.touch { 20. } else { 23.25 }))
                     .child(note),
             )
         })
@@ -2134,6 +2143,65 @@ mod row_focus_tests {
         before: Option<FocusHandle>,
         after: Option<FocusHandle>,
         t: Theme,
+    }
+
+    #[gpui::test]
+    #[cfg(debug_assertions)]
+    fn touch_settings_keep_switches_inline_and_wrap_wide_controls(cx: &mut TestAppContext) {
+        struct TouchRows;
+
+        impl Render for TouchRows {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::touch_layout::begin(320., 780., true, 80., 32.);
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(292.))
+                    .child(
+                        setting_row(
+                            div()
+                                .debug_selector(|| "switch-label".into())
+                                .child(crate::tr("Performance mode")),
+                            None,
+                            Some(
+                                toggle_face("touch-switch", false, 0x6b4bff, 0xffffff)
+                                    .debug_selector(|| "switch-target".into())
+                                    .into_any_element(),
+                            ),
+                        )
+                        .debug_selector(|| "switch-row".into()),
+                    )
+                    .child(setting_row(
+                        div()
+                            .debug_selector(|| "wide-label".into())
+                            .child(crate::tr("Motion")),
+                        None,
+                        Some(
+                            div()
+                                .w(px(260.))
+                                .h(px(48.))
+                                .debug_selector(|| "wide-control".into())
+                                .into_any_element(),
+                        ),
+                    ))
+            }
+        }
+
+        let (_, visual) = cx.add_window_view(|_, _| TouchRows);
+        visual.run_until_parked();
+        let row = visual.debug_bounds("switch-row").unwrap();
+        let label = visual.debug_bounds("switch-label").unwrap();
+        let target = visual.debug_bounds("switch-target").unwrap();
+        let track = visual.debug_bounds("touch-switch-track").unwrap();
+        assert_eq!(row.size.height, px(60.));
+        assert_eq!(target.size, gpui::size(px(48.), px(48.)));
+        assert_eq!(track.size, gpui::size(px(40.), px(24.)));
+        assert!(label.right() + px(12.) <= target.left());
+        assert_eq!(target.top() + px(24.), label.top() + label.size.height / 2.);
+        let wide_label = visual.debug_bounds("wide-label").unwrap();
+        let control = visual.debug_bounds("wide-control").unwrap();
+        assert!(control.top() >= wide_label.bottom() + px(6.));
+        assert!(control.right() <= row.right() - px(10.));
     }
 
     impl Render for Rows {

@@ -103,6 +103,17 @@ impl Launcher {
     /// field and its main button) under the appearance on screen.
     pub(super) fn launcher_theme_row(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let layout = crate::touch_layout::current();
+        let sidebar = if layout.touch {
+            !layout.drawer
+        } else {
+            self.window_width >= crate::glass_home::COMPACT
+        };
+        let card_width = if layout.narrow {
+            ((layout.settings_pane_width(sidebar) - 42.) / 2.).clamp(104., 136.)
+        } else {
+            136.
+        };
         let current = themes::theme(self.settings.theme.as_deref()).map(|th| th.id);
         let mut options: Vec<(Option<&'static str>, &'static str, &'static str, Night)> = vec![(
             None,
@@ -125,20 +136,21 @@ impl Launcher {
             let preview = div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
-                .p(px(10.))
-                .h(px(92.))
+                .gap(px(if layout.touch { 6. } else { 8. }))
+                .p(px(if layout.touch { 8. } else { 10. }))
+                .h(px(if layout.touch { 76. } else { 92. }))
                 .rounded(px(10.))
                 .bg(gpui::rgb(p.page))
                 .child(
                     div()
                         .text_size(px(13.))
+                        .when(layout.touch, |d| d.line_height(px(16.)))
                         .text_color(gpui::rgb(p.ink))
                         .child(tr("Aa Text")),
                 )
                 .child(
                     div()
-                        .h(px(14.))
+                        .h(px(if layout.touch { 12. } else { 14. }))
                         .w_full()
                         .rounded(px(4.))
                         .bg(gpui::rgb(theme::night::over(p.card, p.card_alpha, p.page))),
@@ -148,7 +160,7 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .h(px(22.))
+                        .h(px(if layout.touch { 20. } else { 22. }))
                         .w(px(64.))
                         .rounded(px(6.))
                         .bg(gpui::rgb(accent))
@@ -167,7 +179,7 @@ impl Launcher {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .w(px(136.))
+                .w(px(card_width))
                 .p(px(4.))
                 .rounded(px(14.))
                 .cursor_pointer()
@@ -298,16 +310,21 @@ impl Launcher {
                     div().id(SharedString::from(format!("accent-{}", accent.name()))),
                     &t,
                 )
+                .flex()
                 .flex_none()
+                .items_center()
+                .justify_center()
                 .size(px(layout.target(SWATCH)))
-                .bg(face)
                 .cursor_pointer()
-                .when(chosen, |d| {
-                    d.flex()
+                .child(
+                    div()
+                        .flex()
                         .items_center()
                         .justify_center()
-                        .child(div().size(px(8.)).bg(t.on_face))
-                })
+                        .size(px(SWATCH))
+                        .bg(face)
+                        .when(chosen, |d| d.child(div().size(px(8.)).bg(t.on_face))),
+                )
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.settings.accent = accent;
                     this.save_settings();
@@ -464,9 +481,14 @@ impl Launcher {
         let f = (value / knob.max()).clamp(0., 1.);
         let area = self.look_sliders.areas[knob as usize].clone();
         let layout = crate::touch_layout::current();
-        // Leave room for the value and for the settings sheet's card margins.
-        let track_width = if layout.narrow {
-            (layout.content_width() - 160.).clamp(96., TRACK)
+        // Keep the full track when it fits, accounting for the pane and row padding.
+        let sidebar = if layout.touch {
+            !layout.drawer
+        } else {
+            self.window_width >= crate::glass_home::COMPACT
+        };
+        let track_width = if layout.touch {
+            (layout.settings_pane_width(sidebar) - 92.).clamp(96., TRACK)
         } else {
             TRACK
         };
@@ -592,7 +614,7 @@ impl Launcher {
         let control = div()
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(px(if layout.touch { 12. } else { 16. }))
             // Dimmed whole, value too, so it reads as off rather than as a slider at rest.
             .when(unused.is_some(), |d| d.opacity(0.4))
             .child(track)
@@ -774,7 +796,9 @@ impl Launcher {
         const STEPS: usize = 60;
         div()
             .relative()
+            .flex()
             .flex_none()
+            .items_center()
             .w(px(STRIP))
             .h(px(crate::touch_layout::current().target(SWATCH)))
             .cursor_pointer()
@@ -830,7 +854,8 @@ impl Launcher {
                         }
                     },
                 )
-                .size_full(),
+                .w_full()
+                .h(px(SWATCH)),
             )
             .on_mouse_down(
                 MouseButton::Left,

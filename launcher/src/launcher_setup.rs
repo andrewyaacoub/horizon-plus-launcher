@@ -71,6 +71,10 @@ impl Launcher {
         let consent_error =
             horizon_launcher::native_status::migrate_native_consents_on_disk().err();
         let mut settings = Settings::load();
+        // A saved choice always wins. Phones start with the cheaper scene until the player
+        // chooses otherwise, without changing the default of a shared desktop settings file.
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        settings.performance.get_or_insert(true);
         startup::after_first_frame(window, startup::cleanup_updates);
         if migration_error.is_some() {
             settings.instance_versions_migrated = false;
@@ -285,7 +289,10 @@ impl Launcher {
             client: None,
             clients_behind: Vec::new(),
             behind_lines: 0,
+            #[cfg(feature = "cli")]
             client_error: cli::steam_error(),
+            #[cfg(not(feature = "cli"))]
+            client_error: None,
             client_started: None,
             client_home: None,
             client_build: None,
@@ -525,6 +532,19 @@ impl Launcher {
             self.settings.instance_versions_migrated = true;
             self.settings_baseline.instance_versions_migrated = true;
             self.reload_instances();
+        }
+        // Finishing a slider drag or accepting an unchanged field needs no writer lock or
+        // filesystem flush. An earlier failure still goes through the usual checked retry.
+        if self.settings_save_error.is_none()
+            && matches!(
+                (
+                    serde_json::to_value(&self.settings),
+                    serde_json::to_value(&self.settings_baseline),
+                ),
+                (Ok(current), Ok(baseline)) if current == baseline
+            )
+        {
+            return true;
         }
         self.settings_save_error = self
             .settings

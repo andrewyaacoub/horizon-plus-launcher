@@ -37,7 +37,7 @@ def rustUi = tasks.register('compileRustUi', Exec) {
     workingDir launcher
     commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '--platform', '26', 'build',
         '--locked', '--release', '--target-dir', rustTarget.absolutePath,
-        '--features', 'android-ui', '--example', 'horizon_plus_launcher'
+        '--no-default-features', '--features', 'android-ui', '--example', 'horizon_plus_launcher'
     doLast {
         if (!rustOutput.isFile()) throw new GradleException("Missing Rust library $rustOutput")
     }

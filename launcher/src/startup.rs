@@ -6,7 +6,7 @@ use super::*;
 // no COM or GUI state is constructed on the entry thread that waits for it.
 // 16 MiB is a generous reserve, sixteen times the 1 MiB default that the startup regression
 // test constrains the entry thread to; Windows commits a thread stack only as it grows.
-#[cfg(windows)]
+#[cfg(all(feature = "cli", windows))]
 pub(super) fn run() {
     let launcher = std::thread::Builder::new()
         .name("launcher".into())
@@ -28,7 +28,7 @@ pub(super) fn run() {
 }
 
 // In particular, AppKit must stay on macOS's original main thread.
-#[cfg(not(windows))]
+#[cfg(all(feature = "cli", not(windows)))]
 pub(super) fn run() {
     run_launcher();
 }
@@ -69,6 +69,7 @@ pub(super) fn after_first_frame(window: &mut Window, work: impl FnOnce() + Send 
     });
 }
 
+#[cfg(feature = "cli")]
 fn run_launcher() {
     // First, before any other thread reads the environment.
     horizon_launcher::update_handoff::take_min_restarted_env();

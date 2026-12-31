@@ -1394,5 +1394,7 @@
   "Cargo needs one version of {crate} for these mods, but none of their pinned versions meets all the requirements ({requirements}). The authors need to agree on a version.": "يحتاج Cargo إلى إصدار واحد من {crate} لهذه التعديلات، لكن لا يلبّي أي من الإصدارات المحددة جميع المتطلبات ({requirements}). على المؤلفين الاتفاق على إصدار واحد.",
   "Cargo.lock: {crate} {version} does not meet the mods' requirements.": "Cargo.lock: لا يلبّي {crate} {version} متطلبات التعديلات.",
   "{mod}: Cargo.lock does not declare {crate} {version} as a dependency of {parent}.": "{mod}: لا يدرج Cargo.lock الحزمة {crate} {version} ضمن تبعيات {parent}.",
-  "No installed mod supplies the locked dependencies of {crate} {version}.": "لا يوفّر أي تعديل مثبّت التبعيات المحددة في ملف القفل للحزمة {crate} {version}."
+  "No installed mod supplies the locked dependencies of {crate} {version}.": "لا يوفّر أي تعديل مثبّت التبعيات المحددة في ملف القفل للحزمة {crate} {version}.",
+  "Downloads and automatic installation require a build for this platform. Imported builds must pass the launcher's checks. This Android package does not include a game runtime.": "يتطلب التنزيل والتثبيت التلقائي إصدارًا مخصّصًا لهذه المنصة. يجب أن تجتاز الإصدارات المستوردة فحوص اللانشر. لا تتضمن حزمة Android هذه بيئة تشغيل اللعبة.",
+  "Browse catalogs and manage packs in this app's storage. This Android package has no game runtime or native mod compiler. Compatibility labels describe the selected game build and do not confirm Android support.": "تصفّح الكتالوجات وأدر الحزم في مساحة تخزين التطبيق. لا تتضمن حزمة Android هذه بيئة تشغيل اللعبة أو مترجم التعديلات الأصلية. تصف علامات التوافق إصدار اللعبة المحدد ولا تؤكد دعم Android."
 }
