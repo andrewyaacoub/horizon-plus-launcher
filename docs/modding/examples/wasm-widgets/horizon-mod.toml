@@ -1,0 +1,11 @@
+id = "widget_example"
+name = "Widget Example"
+version = "0.1.0"
+description = "F8 opens a retained widget screen. Copy text between fields, drag a slider to preview and commit a value, and scroll through an audio list."
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "8a28fa82c0e055c8fb6d190f8747d7e655c3c9d37a1c1abf455ca035bf3436990fab71c04951a32721a3ed7537203170674b9070b94113365f5fe068e4cd1414"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

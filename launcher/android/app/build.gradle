@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+
+// Keep the Rust artifacts in the Android build directory. Only the UI library
+// for the selected ABI goes in the APK, alongside the small Android activity.
+def launcher = rootProject.projectDir.parentFile
+def rustTarget = layout.buildDirectory.dir('cargo').get().asFile
+def nativeLibs = layout.buildDirectory.dir('generated/jniLibs').get().asFile
+def rustLibrary = 'libhorizon_plus_launcher.so'
+def rustOutput = new File(rustTarget, 'aarch64-linux-android/release/examples/' + rustLibrary)
+
+android {
+    namespace 'dev.horizon.android'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.horizon.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 168
+        versionName '0.2.168'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets.main.jniLibs.srcDir(nativeLibs)
+    packaging.jniLibs.useLegacyPackaging = true
+}
+
+// cargo-ndk selects the linker and cross C/C++ toolchain. Cargo tracks the
+// sources of the launcher and its sibling path dependencies incrementally.
+def rustUi = tasks.register('compileRustUi', Exec) {
+    workingDir launcher
+    commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '-p', '26', 'build',
+        '--locked', '--release', '--target-dir', rustTarget.absolutePath,
+        '--features', 'android-ui', '--example', 'horizon_plus_launcher'
+    doLast {
+        if (!rustOutput.isFile()) throw new GradleException("Missing Rust library $rustOutput")
+    }
+}
+def stageUi = tasks.register('stageRustUi', Sync) {
+    dependsOn rustUi
+    from rustOutput
+    into new File(nativeLibs, 'arm64-v8a')
+}
+tasks.named('preBuild').configure { dependsOn stageUi }

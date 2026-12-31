@@ -1,0 +1,147 @@
+//! Launcher geometry in logical pixels. The platform already accounts for display density.
+use std::cell::Cell;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Layout {
+    pub touch: bool,
+    pub narrow: bool,
+    pub short: bool,
+    pub drawer: bool,
+    pub width: f32,
+    pub height: f32,
+    pub gutter: f32,
+    pub rail: f32,
+}
+
+impl Layout {
+    fn new(width: f32, height: f32, touch: bool, desktop_rail: f32, desktop_gutter: f32) -> Self {
+        let short = touch && height < 500.;
+        let narrow = touch && width < 600.;
+        // Leave at least 744 px for the page when pinning the labelled sidebar.
+        let drawer = touch && (width < 1024. || short);
+        let rail = if drawer {
+            0.
+        } else if touch {
+            248.
+        } else {
+            desktop_rail
+        };
+        let gutter = if !touch {
+            desktop_gutter
+        } else if narrow {
+            8.
+        } else {
+            16.
+        };
+        Self {
+            touch,
+            narrow,
+            short,
+            drawer,
+            width,
+            height,
+            gutter,
+            rail,
+        }
+    }
+
+    pub fn content_width(self) -> f32 {
+        (self.width - self.rail - 2. * self.gutter).max(0.)
+    }
+
+    pub fn target(self, desktop: f32) -> f32 {
+        if self.touch {
+            desktop.max(48.)
+        } else {
+            desktop
+        }
+    }
+
+    pub fn popup_height(self, top: f32) -> f32 {
+        (self.height - top - 8.).max(0.)
+    }
+}
+
+// Set once per render, like the current glass palette. Each window supplies its own size.
+thread_local! {
+    static CURRENT: Cell<Layout> = Cell::new(Layout::default());
+}
+
+pub(crate) fn current() -> Layout {
+    CURRENT.get()
+}
+
+pub(crate) fn native_or_preview() -> bool {
+    static PREVIEW: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("HORIZON_LAUNCHER_TOUCH").as_deref() == Ok("1"));
+    cfg!(any(target_os = "android", target_os = "ios")) || *PREVIEW
+}
+
+pub(crate) fn begin(
+    width: f32,
+    height: f32,
+    touch: bool,
+    desktop_rail: f32,
+    desktop_gutter: f32,
+) -> Layout {
+    let layout = Layout::new(width, height, touch, desktop_rail, desktop_gutter);
+    CURRENT.set(layout);
+    layout
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phones_use_the_full_page_and_allow_room_for_a_dismiss_tap() {
+        for width in [320., 360., 390., 412., 480.] {
+            let layout = begin(width, 780., true, 80., 32.);
+            assert!(layout.drawer && layout.narrow && !layout.short);
+            assert_eq!(layout.content_width(), width - 16.);
+            assert!(width - 248. >= layout.target(32.));
+            assert_eq!(current(), layout);
+        }
+    }
+
+    #[test]
+    fn rotation_reflows_even_when_only_height_changes() {
+        let tablet = begin(1024., 768., true, 80., 32.);
+        assert!(!tablet.drawer && !tablet.short && !tablet.narrow);
+        assert_eq!(tablet.content_width(), 744.);
+        let split = begin(1024., 360., true, 80., 32.);
+        assert!(split.drawer && split.short);
+        assert_eq!(split.content_width(), 992.);
+        assert_eq!(split.popup_height(52.), 300.);
+        assert_eq!(current(), split);
+    }
+
+    #[test]
+    fn portrait_tablet_and_landscape_phone_preserve_page_space() {
+        for (width, height) in [(800., 1280.), (800., 360.), (600., 960.)] {
+            let layout = begin(width, height, true, 248., 32.);
+            assert!(layout.drawer && !layout.narrow);
+            assert_eq!(layout.content_width(), width - 32.);
+            assert_eq!(layout.short, height == 360.);
+            assert_eq!(layout.target(38.), 48.);
+            assert_eq!(layout.target(60.), 60.);
+        }
+    }
+
+    #[test]
+    fn desktop_keeps_its_theme_geometry() {
+        for rail in [80., 248.] {
+            let layout = begin(1280., 800., false, rail, 32.);
+            assert!(!layout.touch && !layout.drawer);
+            assert_eq!(layout.content_width(), 1280. - rail - 64.);
+            assert_eq!(layout.target(38.), 38.);
+        }
+    }
+
+    #[test]
+    fn zero_size_during_surface_replacement_does_not_make_negative_boxes() {
+        let layout = begin(0., 0., true, 80., 32.);
+        assert_eq!(layout.content_width(), 0.);
+        assert_eq!(layout.popup_height(52.), 0.);
+    }
+}
