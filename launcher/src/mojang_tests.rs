@@ -182,6 +182,63 @@ fn an_owner_gets_the_official_layout_with_this_systems_libraries() {
 }
 
 #[test]
+fn native_android_downloads_client_and_assets_without_desktop_libraries() {
+    let (mut pins, mut files) = mojang();
+    let old_url = files
+        .keys()
+        .find(|url| url.ends_with("/26.3.json"))
+        .unwrap()
+        .clone();
+    let mut manifest: Value = serde_json::from_slice(&files.remove(&old_url).unwrap()).unwrap();
+    manifest["logging"] = serde_json::json!({"client": {"file": {
+        "id": "desktop.xml", "sha1": sha1_hex(LOGGING), "size": LOGGING.len(),
+        "url": "https://piston-data.mojang.com/desktop.xml"
+    }}});
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    pins.manifests = vec![sha1_hex(&bytes)];
+    files.insert(
+        format!(
+            "https://piston-meta.mojang.com/v1/packages/{}/26.3.json",
+            pins.manifests[0]
+        ),
+        bytes,
+    );
+    // Any accidental desktop request fails, including common Java libraries.
+    files.retain(|url, _| !url.contains("libraries.minecraft.net"));
+    let server = Server {
+        files,
+        asked: Mutex::new(Vec::new()),
+    };
+    let dir = scratch("android-native");
+    download(
+        &pins,
+        &dir,
+        "android",
+        2,
+        &|url| server.fetch(url),
+        &GO,
+        &|_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(dir.join("versions/26.3/26.3.jar")).unwrap(),
+        CLIENT
+    );
+    assert!(dir.join("assets/indexes/34.json").is_file());
+    for data in [SOUND, LANG] {
+        let hash = sha1_hex(data);
+        assert_eq!(
+            fs::read(dir.join("assets/objects").join(&hash[..2]).join(&hash)).unwrap(),
+            data
+        );
+    }
+    assert!(!dir.join("libraries").exists());
+    assert!(!dir.join("assets/log_configs").exists());
+    assert_eq!(server.asked().len(), 5);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn macos_skips_what_its_rules_disallow() {
     let (pins, files) = mojang();
     let server = Server {

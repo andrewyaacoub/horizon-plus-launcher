@@ -27,6 +27,20 @@ crate-type = ["cdylib"]
 required-features = ["android-ui"]
 test = false
 
+# Android's installed executable helper monitors the separate game activity.
+[[example]]
+name = "horizon_android_launcher"
+path = "examples/horizon_android_launcher.rs"
+required-features = ["android-ui"]
+test = false
+
+# Downloads and assembles the app's pinned game resources without a desktop JVM.
+[[example]]
+name = "horizon_android_setup"
+path = "examples/horizon_android_setup.rs"
+required-features = ["android-ui"]
+test = false
+
 [dependencies]
 horizon-addresses = { path = "../crates/horizon-addresses" }
 horizon-modrinth = { path = "../crates/horizon-modrinth" }

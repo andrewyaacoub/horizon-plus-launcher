@@ -1696,6 +1696,12 @@ pub(crate) fn prepared_at(resources: &Path) -> bool {
     if read_json(&resources.join(RESOURCES_MANIFEST)).is_none() {
         return false;
     }
+    // Android ships one linked game and preparer. A previous APK's readable reports
+    // cannot establish that an interrupted assembly completed for this runtime.
+    #[cfg(target_os = "android")]
+    if !crate::android::resources_current(resources) {
+        return false;
+    }
     if !REQUIRED_RUNTIME_REPORTS
         .iter()
         .all(|name| readable(&resources.join(name)))
@@ -2837,6 +2843,9 @@ fn download_for(
             log(format!(
                 "{name} owns Minecraft: downloading {v} from Mojang"
             ));
+            #[cfg(target_os = "android")]
+            let os = "android";
+            #[cfg(not(target_os = "android"))]
             let os = match sources::Os::current() {
                 sources::Os::Linux => "linux",
                 sources::Os::MacOs => "osx",

@@ -744,6 +744,7 @@ struct Launcher {
     /// What the window did when the game started (`while_playing.rs`).
     aside: while_playing::Aside,
     /// The selected instance's desktop shortcut (`shortcut_page.rs`).
+    #[cfg(not(target_os = "android"))]
     shortcuts: shortcut_page::Shortcuts,
     /// The player's servers, for the sidebar until the Servers page has read them.
     side_servers: Vec<horizon_launcher::servers::Entry>,

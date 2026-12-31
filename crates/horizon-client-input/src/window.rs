@@ -3,6 +3,42 @@
 //! `FramerateLimiter`, the vsync present-mode choice and the fullscreen
 //! request/state pair.
 
+/// The Android application's window and lifecycle handle, passed to its native entry point.
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
+
+#[cfg(target_os = "android")]
+thread_local! {
+    static ANDROID_APP: std::cell::OnceCell<AndroidApp> = const { std::cell::OnceCell::new() };
+}
+
+/// Installs the activity for the game on its `android_main` thread, before game startup.
+#[cfg(target_os = "android")]
+pub fn set_android_app(app: AndroidApp) {
+    ANDROID_APP.with(|slot| {
+        assert!(
+            slot.set(app).is_ok(),
+            "the game's AndroidApp was already installed on this thread"
+        );
+    });
+}
+
+/// Creates the game's event loop with the activity supplied by its Android host.
+pub fn event_loop() -> Result<winit::event_loop::EventLoop<()>, winit::error::EventLoopError> {
+    let mut builder = winit::event_loop::EventLoop::builder();
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        ANDROID_APP.with(|slot| {
+            let app = slot
+                .get()
+                .expect("the Android host must install its AndroidApp before game startup");
+            builder.with_android_app(app.clone());
+        });
+    }
+    builder.build()
+}
+
 /// `Window.calculateScale`: the largest scale that leaves at least 320x240
 /// GUI pixels, capped by `max_scale` (0 = automatic); an odd result is bumped
 /// to even when unicode is enforced.

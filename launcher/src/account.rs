@@ -1,7 +1,7 @@
 //! Microsoft account sign-in (docs/microsoft-account.md): the OAuth device-code flow, then Xbox
 //! Live, XSTS and the Minecraft services, the game ownership check and the profile. Secrets (the
 //! Microsoft refresh token, the Minecraft access token, the last ownership answer) live in the OS
-//! keychain or a private file (macOS and systems without a keychain); accounts.json keeps only
+//! keychain or a private file (Android, macOS and systems without a keychain); accounts.json keeps only
 //! names and UUIDs. The game gets the session in a file it
 //! reads once (`--session-file`), never on its command line. Tokens never reach logs, errors or
 //! output.
@@ -1161,6 +1161,28 @@ impl SecretStore for MemoryStore {
     }
 }
 
+/// Android must report an unavailable private folder instead of accepting a sign-in that
+/// disappears when the process ends. No credential is retained by this store.
+#[cfg(any(test, target_os = "android"))]
+struct UnavailableStore(String);
+
+#[cfg(any(test, target_os = "android"))]
+impl SecretStore for UnavailableStore {
+    fn get(&self, _key: &str) -> Result<Option<String>, String> {
+        Err(self.0.clone())
+    }
+    fn set(&self, _key: &str, _secret: &str) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+    fn delete(&self, _key: &str) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+    fn persistent(&self) -> bool {
+        // The selected backend requires persistence. Its failure is returned by every call.
+        true
+    }
+}
+
 /// How long a call to the system keyring may take before the launcher gives up on it (#12179). An
 /// unlock prompt the player is typing a password into counts as an answer still coming, so this is
 /// longer than a working keyring ever takes, short enough that Play says what is wrong.
@@ -1344,11 +1366,14 @@ impl SecretStore for Bounded {
     }
 }
 
-/// The secrets file in the launcher's data folder on macOS and when no wallet answers (#5095): many Linux
+/// The secrets file on Android, macOS and when no wallet answers (#5095): many Linux
 /// systems run no Secret Service, and sign-ins would otherwise last one run. One JSON object, key
 /// to secret, encrypted with a key of this computer's ([`seal`]), readable and writable by the
 /// player only (0600 on Unix), replaced whole on every write. A lock file beside it keeps each read-modify-replace whole across every launcher and CLI
-/// process. On Linux and FreeBSD the wallet takes its secrets back when available ([`Layered`]).
+/// process. Android keeps it and its local key below the app's internal files directory,
+/// independent of movable launcher data. This uses the app sandbox and the existing file
+/// encryption, without Android Keystore protection. On Linux and FreeBSD the wallet takes its
+/// secrets back when available ([`Layered`]).
 pub struct FileStore {
     path: PathBuf,
 }
@@ -1362,6 +1387,7 @@ impl FileStore {
     }
 
     /// The launcher's own: [`SECRETS_FILE`] in its data folder.
+    #[cfg(not(target_os = "android"))]
     pub fn launcher() -> Self {
         Self::new(crate::backend::data_dir().join(SECRETS_FILE))
     }
@@ -1399,7 +1425,8 @@ impl FileStore {
         self.locked(|| {
             Ok(self.read_snapshot()?.iter().any(|(key, secret)| {
                 secret != SIGNED_OUT
-                    && (!cfg!(target_os = "macos") || key != crate::tailscale::TOKEN_KEY)
+                    && (!cfg!(any(target_os = "macos", target_os = "android"))
+                        || key != crate::tailscale::TOKEN_KEY)
             }))
         })
         .unwrap_or(false)
@@ -1734,7 +1761,7 @@ impl SecretStore for FileStore {
     fn persistent(&self) -> bool {
         true
     }
-    // Serialize the entire renewal on Mac, including the network call between reads and writes.
+    // Serialize the entire renewal, including the network call between reads and writes.
     fn lock_file(&self) -> Option<PathBuf> {
         Some(self.path.with_file_name("account-session.lock"))
     }
@@ -2332,6 +2359,7 @@ impl SecretStore for Layered {
 }
 
 /// The OS keychain if it answers, else why not.
+#[cfg(any(test, not(target_os = "android")))]
 fn keychain_or_why() -> Result<Box<dyn SecretStore>, String> {
     // Unit tests never reach the player's keychain.
     #[cfg(all(
@@ -2353,14 +2381,41 @@ fn keychain_or_why() -> Result<Box<dyn SecretStore>, String> {
     Err("This system has no keychain.".into())
 }
 
+/// `LauncherActivity` sets HOME to `Context.filesDir` before NativeActivity starts Rust.
+/// Keep credentials there even when game or launcher data moves. A missing or relative HOME
+/// is an initialization failure and must never send credentials to a working or temp folder.
+#[cfg(any(test, target_os = "android"))]
+fn android_file_store(home: Option<std::ffi::OsString>) -> Result<FileStore, String> {
+    let home = home.map(PathBuf::from).filter(|home| home.is_absolute());
+    let home = home.ok_or_else(|| {
+        crate::i18n::tr("Could not save the sign-in. Check the launcher folder.").to_string()
+    })?;
+    Ok(FileStore::new(
+        home.join(".horizon-accounts").join(SECRETS_FILE),
+    ))
+}
+
+#[cfg(any(test, target_os = "android"))]
+fn android_store(home: Option<std::ffi::OsString>) -> Box<dyn SecretStore> {
+    match android_file_store(home) {
+        Ok(file) => Box::new(file),
+        Err(why) => Box::new(UnavailableStore(why)),
+    }
+}
+
 /// Microsoft sign-ins. Linux and FreeBSD: the Secret Service with the secrets file beside it
-/// ([`Layered`], #5095). macOS uses only the file. Memory with
+/// ([`Layered`], #5095). Android uses the file below its app-private HOME, without an in-memory
+/// fallback. macOS uses the file in the launcher's data folder. Memory with
 /// `HORIZON_NO_KEYCHAIN` (the launcher's own tests) or no keychain on Windows (said in the
 /// UI with [`no_keychain`]).
 pub fn store() -> &'static dyn SecretStore {
     static STORE: OnceLock<Box<dyn SecretStore>> = OnceLock::new();
     STORE
         .get_or_init(|| {
+            #[cfg(all(not(test), target_os = "android"))]
+            {
+                android_store(std::env::var_os("HOME"))
+            }
             #[cfg(all(not(test), any(target_os = "linux", target_os = "freebsd")))]
             if std::env::var_os("HORIZON_NO_KEYCHAIN").is_none() {
                 return Box::new(Layered::new(
@@ -2376,6 +2431,7 @@ pub fn store() -> &'static dyn SecretStore {
             if std::env::var_os("HORIZON_NO_KEYCHAIN").is_none() {
                 return Box::new(FileStore::launcher());
             }
+            #[cfg(not(all(not(test), target_os = "android")))]
             keychain_or_why().unwrap_or_else(|why| {
                 let _ = NO_KEYCHAIN_WHY.set(why);
                 Box::<MemoryStore>::default()
@@ -2385,7 +2441,7 @@ pub fn store() -> &'static dyn SecretStore {
 }
 
 /// Tailscale access token. Linux and FreeBSD keep it out of the fallback file.
-/// On macOS and Windows it uses the same store as sign-ins.
+/// On Android, macOS and Windows it uses the same store as sign-ins.
 pub fn keychain() -> &'static dyn SecretStore {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
@@ -2400,12 +2456,20 @@ pub fn keychain() -> &'static dyn SecretStore {
 
 /// Whether the file holds sign-ins. Sign-out marks and the Tailscale token don't count.
 pub fn in_secrets_file() -> bool {
-    cfg!(any(
-        target_os = "macos",
-        target_os = "linux",
-        target_os = "freebsd"
-    )) && store().persistent()
-        && FileStore::launcher().holds_secrets()
+    #[cfg(target_os = "android")]
+    {
+        store().persistent()
+            && android_file_store(std::env::var_os("HOME")).is_ok_and(|file| file.holds_secrets())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        cfg!(any(
+            target_os = "macos",
+            target_os = "linux",
+            target_os = "freebsd"
+        )) && store().persistent()
+            && FileStore::launcher().holds_secrets()
+    }
 }
 
 // ----- Accounts ------------------------------------------------------------------------------------
@@ -2717,7 +2781,7 @@ fn note_unsaved(said: String) {
 
 fn unsaved_notice(name: &str, error: &str) -> String {
     crate::i18n::trf(
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", target_os = "android")) {
             "{account}'s renewed sign-in couldn't be saved in the secrets file ({error}). You may have to sign in again next time."
         } else {
             "{account}'s renewed sign-in couldn't be saved in the keychain ({error}): you may \

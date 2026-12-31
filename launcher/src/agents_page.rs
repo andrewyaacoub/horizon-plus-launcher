@@ -46,7 +46,7 @@ impl Launcher {
 
     /// "Connect an AI agent"; None while No AI is on.
     pub(crate) fn agents_section(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        if backend::no_ai() {
+        if cfg!(target_os = "android") || backend::no_ai() {
             return None;
         }
         let t = self.theme;

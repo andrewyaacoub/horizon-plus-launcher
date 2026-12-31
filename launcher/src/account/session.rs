@@ -24,7 +24,7 @@ impl Phase {
     pub fn label(self) -> &'static str {
         match self {
             Self::Queued => "Waiting for account access…",
-            Self::Keychain if cfg!(target_os = "macos") => {
+            Self::Keychain if cfg!(any(target_os = "macos", target_os = "android")) => {
                 crate::i18n::tr("Reading saved sign-in…")
             }
             Self::Keychain => "Reading keychain…",
@@ -475,7 +475,7 @@ pub(super) fn refresh_account_tracked(
         }
         if before != after && store.set(&account.uuid, &after).is_err() {
             status.state = State::Retry;
-            status.message = if cfg!(target_os = "macos") {
+            status.message = if cfg!(any(target_os = "macos", target_os = "android")) {
                 crate::i18n::tr("Could not save the sign-in. Check the launcher folder.").into()
             } else {
                 "The renewed sign-in could not be saved in the keychain. Unlock it and retry."

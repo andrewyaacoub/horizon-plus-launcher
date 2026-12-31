@@ -32,13 +32,36 @@ modpacks and mods retain their existing compatibility checks and instance restri
 Those checks describe the selected game build. They do not establish Android runtime
 compatibility. A data pack still requires an existing world.
 
-This Android app project packages no game activity, game preparation executable, game
-library, Java runtime, Minecraft assets or native mod compiler kit. Playing a native game
-or Java instance and compiling native mods require further platform integration. Catalog
-browsing and pack file management do not supply those components. The original GitHub native
-mod panel remains available with its source handlers and checks. Compiling a native mod still
-requires the missing platform compiler kit. These source changes
-do not change controls inside the game.
+The Android Gradle project now packages the launcher library, a game-session monitor, a
+preparation helper and the native game library. The non-exported `GameActivity` starts the
+linked game in a separate `:game` process with its own Android window and lifecycle. Private
+session files carry JSON arguments, a filtered environment, output logs and completion status.
+The launcher reports a missing completion status as an abnormal exit. Desktop shell hooks,
+wrapper programs, GPU tools, desktop shortcuts and agent setup controls are bypassed or hidden
+on Android. Imported desktop launch metadata remains intact for portable instances.
+
+Preparation combines the player's validated client and assets with matching computed game
+tables through the upstream Java-free assembler. New Mojang downloads retain the Microsoft
+ownership check. The optional build property `-PhorizonFacts=/absolute/path/horizon-facts.zip`
+packages those tables; see [Preparing without Java](prepare-without-java.md). No matching
+archive is available in this source workspace. An APK built without it cannot complete game
+preparation: the helper returns an explicit error before starting downloads. Minecraft files
+and computed game tables are excluded from the source repository and source ZIP.
+Android's native route downloads the client and assets without desktop Java libraries or
+Log4j configuration files; desktop downloads retain their existing library selection.
+
+The app still has no Java runtime, on-device native mod compiler kit or separately compiled
+native-mod game host. Java instances and separately compiled native mods are therefore not
+supported by this package. The original catalogs and content-management checks remain visible;
+their presence does not establish runtime compatibility. Touch controls inside the game have
+not been added. The new native execution path has not been built as a complete APK or verified
+on a device.
+
+Android account persistence uses the launcher's existing encrypted file store under the app's
+private `HOME/.horizon-accounts` directory. The encryption key is local to that directory; this
+is not an Android Keystore integration. Missing or relative `HOME` fails credential operations.
+Document intents stage imported files in private storage before the existing import handlers
+process them.
 
 On a mobile device without a saved Performance mode preference, the launcher starts with
 Performance mode enabled. An existing choice is preserved. Touch Settings uses an opaque
@@ -64,15 +87,25 @@ in the [touch guide](../launcher/TOUCH.md).
 | Touch layout source tests with warnings denied | 9 passed, repeated with both preview values |
 | Android contact lifecycle source tests with warnings denied | 3 passed |
 | Android frame-pacing source tests with warnings denied | 4 passed through a module wrapper |
-| Guest-stack source tests with the real repository manifest directory | 5 passed with warnings denied |
+| Guest-stack source tests with the real repository manifest directory | 6 passed with warnings denied |
+| Native game host session protocol tests | 4 passed with warnings denied |
+| Launcher session protocol tests | 4 passed with warnings denied |
+| Java-free setup metadata tests | 4 passed with warnings denied |
+| Android and desktop download regression tests | 10 passed with warnings denied; source resolver integration test excluded |
+| Android encrypted account persistence tests | 4 passed through a production-fragment harness with warnings denied |
+| Android launch configuration source test | 1 passed with warnings denied |
+| Android JNI bridge compile-only check | Passed with warnings denied |
+| Locked offline Cargo metadata and all declared target paths | Passed for both workspaces |
+| Crate layer rules | Passed, 105 crates |
 | Modrinth URL and JSON source tests with warnings denied | 7 passed through an isolated Cargo manifest |
 | Scene pure-model source tests | 5 passed, dependency-based accent test excluded |
 | Kotlin Activity compile-only check against SDK 35 | Passed with source warnings treated as errors |
 | Modrinth public API search probes | HTTP 200 for all five content kinds |
 | Changed Rust formatting, Arabic JSON/placeholders, Android XML and documentation links | Passed |
 
-The standalone Cargo manifests reference the repository source files directly. They bypass
-unavailable workspace dependencies and do not replace full launcher integration tests. The
+The standalone checks reference repository source files directly, except the account harness,
+which uses synchronized production fragments with isolated keychain and UI dependencies.
+They bypass unavailable workspace dependencies and do not replace full launcher integration tests. The
 scene harness includes the source model and pixel tests, excluding the GPUI renderer and
 the accent test that needs the theme dependency. The Kotlin check used the locally available
 Kotlin 2.4.21 compiler and Java 21. The Android cloud configuration still pins Kotlin 2.0.21

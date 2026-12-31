@@ -1,9 +1,11 @@
-//! What is the app's part on Android (docs/android.md). The game comes in the APK and runs as an
+//! The app's Android backend (launcher/TOUCH.md). The game comes in the APK and runs as an
 //! activity, so the launcher keeps a version folder that stands for it: a developer's own build,
 //! which plays single-player worlds without an account. Setup and the launcher's commands are
 //! programs among the APK's libraries; an app may run no others of its own.
 use crate::i18n::{tr, trf};
 use crate::{backend, instances};
+mod session;
+
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, BufReader, Read, Seek};
@@ -27,10 +29,9 @@ const PLAY: &str = "--horizon-android-play";
 const GAME: &str = "dev.horizon.android:game";
 /// `GameActivity` writes it into the played folder when the game ends by itself.
 const ENDED: &str = "ended";
-/// What the game is started with, one to a line, beside the links to its folders: the arguments
-/// for the game (horizon-android), and `NAME=value` for `GameActivity`.
-const ARGUMENTS: &str = "arguments";
-const ENVIRONMENT: &str = "environment";
+/// JSON game arguments and allowed environment, beside the links to the game's folders.
+const ARGUMENTS: &str = "arguments.json";
+const ENVIRONMENT: &str = "environment.json";
 const STARTS_WITHIN: Duration = Duration::from_secs(30);
 const LOOK: Duration = Duration::from_millis(500);
 
@@ -48,7 +49,30 @@ fn variable(name: &str) -> Result<OsString, String> {
 }
 
 fn files() -> Result<PathBuf, String> {
-    Ok(variable("HOME")?.into())
+    let home = PathBuf::from(variable("HOME")?);
+    if !home.is_absolute() {
+        return Err("Android HOME must be an absolute app-private directory".into());
+    }
+    Ok(home)
+}
+
+/// A killed assembly must be prepared again, even when old tables remain readable.
+pub(crate) fn resources_current(resources: &Path) -> bool {
+    let read = |name: &str| {
+        fs::read(resources.join(name))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+    };
+    let Some(manifest) = read("horizon-resources.json") else {
+        return false;
+    };
+    let Some(stamp) = read(horizon_platform::prepare::STAMP) else {
+        return false;
+    };
+    manifest["schema"].as_i64() == Some(horizon_platform::prepare::SCHEMA)
+        && manifest["minecraft"].as_str() == Some(horizon_platform::version::VANILLA_VERSION)
+        && stamp["output_version"].as_u64()
+            == Some(u64::from(horizon_platform::prepare::OUTPUT_VERSION))
 }
 
 /// The launcher's commands, for what starts the launcher itself: the app's process is Android's.
@@ -66,18 +90,27 @@ fn revision() -> Result<String, String> {
     let mut apk = apk()?;
     let entry = apk.by_name(REVISION).map_err(|e| e.to_string())?;
     let text = io::read_to_string(entry).map_err(|e| e.to_string())?;
-    Ok(text.trim().to_owned())
+    let revision = text.trim();
+    if revision.len() != 40
+        || !revision
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err("the APK has no valid source commit".into());
+    }
+    Ok(revision.to_owned())
 }
 
-/// Puts the APK's game among the versions, and has the launcher play it. For the window's start.
+/// Registers the APK's game and migrates a previous bundled selection on window startup.
 pub fn start() -> Result<(), String> {
     let tag = version()?;
     let mut settings = backend::Settings::load();
     let selected = settings.selected.as_deref();
-    if selected.is_none_or(|tag| !backend::is_installed(tag))
-        || settings.install_new_versions != Some(false)
-    {
-        settings.selected = Some(tag.clone());
+    let migrate = selected.is_none() || selected.is_some_and(|old| old != tag && stands_in(old));
+    if migrate || settings.install_new_versions != Some(false) {
+        if migrate {
+            settings.selected = Some(tag.clone());
+        }
         // Versions for other systems, whose programs don't run here.
         settings.install_new_versions = Some(false);
         settings.save()?;
@@ -123,6 +156,13 @@ pub fn version() -> Result<String, String> {
             &format!("{{\"revision\":\"{revision}\"}}"),
         )?;
         write(backend::CLIENT, "")?;
+        let mut packaged = apk()?;
+        let mut lock = packaged
+            .by_name("assets/research-lock.json")
+            .map_err(|e| e.to_string())?;
+        let mut data = Vec::new();
+        lock.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        fs::write(dir.join("research-lock.json"), data).map_err(said)?;
         // Setup prepares Minecraft for the game in the APK, in the app's own folder.
         let resources = backend::resources(&tag);
         fs::create_dir_all(resources.parent().unwrap_or(&dir)).map_err(said)?;
@@ -204,7 +244,7 @@ fn unpack(archive: impl io::Read + 'static, into: &Path) -> io::Result<()> {
 
 // Setup, which downloads and prepares Minecraft.
 
-/// The program (android/rust/horizon-android-setup). It says what it does a line at a time.
+/// The installed setup executable. It says what it does a line at a time.
 pub(crate) fn setup() -> Result<Command, String> {
     let programs = variable(PROGRAMS)?;
     let mut cmd = Command::new(Path::new(&programs).join("libhorizon_setup.so"));
@@ -212,7 +252,7 @@ pub(crate) fn setup() -> Result<Command, String> {
         .arg(files()?)
         .arg("--apk")
         .arg(variable(APK)?)
-        // The Java runtime leaves the C++ library to the app; setup adds the runtime's own.
+        // Executable dependencies come from installed app libraries, never downloaded code.
         .env("LD_LIBRARY_PATH", &programs)
         .env_remove("JAVA_HOME");
     DONE.store(1, Ordering::Relaxed);
@@ -274,6 +314,12 @@ pub(crate) fn open(cmd: &Command) -> io::Result<()> {
         .split_first()
         .ok_or_else(|| said("the game's version is missing".into()))?;
     let version = Path::new(version);
+    let bundled = self::version().map_err(said)?;
+    if version != backend::version_dir(&bundled) && !version.join("native-mods.json").is_file() {
+        return Err(said(
+            "this Android package can only run its bundled game version".into(),
+        ));
+    }
     let value = |name: &str| {
         let at = args.iter().rposition(|arg| *arg == name)?;
         args.get(at + 1).map(PathBuf::from)
@@ -291,7 +337,22 @@ pub(crate) fn open(cmd: &Command) -> io::Result<()> {
         .map_or(game.clone(), |at| at.join(&game));
     let folder = files.join("play");
     fs::create_dir_all(&folder)?;
-    let _ = fs::remove_file(folder.join(ENDED));
+    fs::create_dir_all(files.join("home"))?;
+    if running().is_some() {
+        return Err(said(tr("A game is already running.").into()));
+    }
+    if !program().is_file() {
+        return Err(said(
+            "the Android game monitor is missing from this package".into(),
+        ));
+    }
+    for name in [ENDED, "started", "stdout.log", "stderr.log"] {
+        match fs::remove_file(folder.join(name)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
     STARTS.fetch_add(1, Ordering::Relaxed);
     let link = |to: PathBuf, name: &str| {
         let at = folder.join(name);
@@ -312,14 +373,15 @@ pub(crate) fn open(cmd: &Command) -> io::Result<()> {
             lines.push(arg);
         }
     }
-    fs::write(folder.join(ARGUMENTS), lines.join("\n"))?;
+    let arguments = serde_json::to_vec(&lines).map_err(io::Error::other)?;
+    session::write_private(&folder.join(ARGUMENTS), &arguments)?;
     let theirs = |(name, value): (&OsStr, Option<&OsStr>)| {
         let (name, value) = (name.to_str()?, value?.to_str()?);
-        let one = name.starts_with("HORIZON_") && name != "HORIZON_HOME" && !value.contains('\n');
-        one.then(|| format!("{name}={value}"))
+        session::game_environment(name).then(|| (name.to_string(), value.to_string()))
     };
-    let set: Vec<_> = cmd.get_envs().filter_map(theirs).collect();
-    fs::write(folder.join(ENVIRONMENT), set.join("\n"))?;
+    let set: std::collections::BTreeMap<_, _> = cmd.get_envs().filter_map(theirs).collect();
+    let environment = serde_json::to_vec(&set).map_err(io::Error::other)?;
+    session::write_private(&folder.join(ENVIRONMENT), &environment)?;
     let built = version.join("native-mods.json").is_file();
     let open = OPENS
         .get()
@@ -330,37 +392,74 @@ pub(crate) fn open(cmd: &Command) -> io::Result<()> {
 /// The process that [`client`] names: waits for the game's to come and to end.
 pub fn play() -> Option<i32> {
     std::env::args_os().find(|arg| arg == PLAY)?;
-    let began = Instant::now();
-    let ended = || files().is_ok_and(|files| files.join("play").join(ENDED).is_file());
-    while running().is_none() {
-        // It can end between two looks.
-        if ended() {
-            return Some(0);
+    let folder = match files() {
+        Ok(files) => files.join("play"),
+        Err(error) => {
+            eprintln!("{error}");
+            return Some(1);
         }
-        if began.elapsed() > STARTS_WITHIN {
+    };
+    let began = Instant::now();
+    let mut started = false;
+    let (mut out, mut err) = (0, 0);
+    loop {
+        if let Err(error) = session::relay(&folder.join("stdout.log"), &mut out, &mut io::stdout())
+            .and_then(|()| session::relay(&folder.join("stderr.log"), &mut err, &mut io::stderr()))
+        {
+            eprintln!("Could not read the Android game's output: {error}");
+            stop_game();
+            return Some(1);
+        }
+        if let Ok(text) = fs::read_to_string(folder.join(ENDED)) {
+            // Drain anything written after the previous look, including final crash details.
+            for (name, offset, stderr) in [
+                ("stdout.log", &mut out, false),
+                ("stderr.log", &mut err, true),
+            ] {
+                while fs::metadata(folder.join(name)).is_ok_and(|file| file.len() > *offset) {
+                    let result = if stderr {
+                        session::relay(&folder.join(name), offset, &mut io::stderr())
+                    } else {
+                        session::relay(&folder.join(name), offset, &mut io::stdout())
+                    };
+                    if result.is_err() {
+                        break;
+                    }
+                }
+            }
+            return Some(session::exit_code(&text).unwrap_or(1));
+        }
+        if running().is_some() {
+            started = true;
+        } else if started || folder.join("started").is_file() {
+            eprintln!("The Android game ended without a completion status.");
+            return Some(1);
+        } else if began.elapsed() > STARTS_WITHIN {
             eprintln!("The game did not start.");
+            stop_game();
             return Some(1);
         }
         std::thread::sleep(LOOK);
     }
-    while running().is_some() {
-        std::thread::sleep(LOOK);
-    }
-    let ended = ended();
-    if !ended {
-        eprintln!("The game was ended while it ran.");
-    }
-    Some(i32::from(!ended))
 }
 
 /// The game's process: Android names it after its activity's.
 fn running() -> Option<i32> {
     let of = |pid: &i32| fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    if let Some(pid) = files()
+        .ok()
+        .and_then(|files| fs::read_to_string(files.join("play").join("started")).ok())
+        .and_then(|text| text.trim().parse::<i32>().ok())
+        .filter(|pid| *pid > 0)
+        .filter(|pid| of(pid).split(|byte| *byte == 0).next() == Some(GAME.as_bytes()))
+    {
+        return Some(pid);
+    }
     fs::read_dir("/proc")
         .ok()?
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
-        .find(|pid| of(pid).starts_with(GAME.as_bytes()))
+        .find(|pid| of(pid).split(|byte| *byte == 0).next() == Some(GAME.as_bytes()))
 }
 
 /// How often a game was opened.
@@ -371,7 +470,7 @@ pub fn stop_game() {
     fn stop() -> bool {
         let Some(pid) = running() else { return false };
         if let Ok(files) = files() {
-            let _ = fs::write(files.join("play").join(ENDED), "");
+            let _ = session::finish(&files.join("play"), 0);
         }
         // SAFETY: a plain call; the process is this app's, or the system refuses.
         unsafe { libc::kill(pid, libc::SIGKILL) };

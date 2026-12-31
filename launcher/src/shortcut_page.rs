@@ -1,3 +1,5 @@
+#![cfg(not(target_os = "android"))]
+
 //! The Instance row's desktop shortcut (`horizon_launcher::shortcut`): make one that plays the
 //! selected instance, or take it away.
 use super::*;

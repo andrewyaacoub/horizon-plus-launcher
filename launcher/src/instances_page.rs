@@ -1041,7 +1041,11 @@ impl Launcher {
                     cx.notify();
                 })),
             )
-            .child(self.shortcut_button(&instance, cx))
+            .when(!cfg!(target_os = "android"), |d| {
+                #[cfg(not(target_os = "android"))]
+                let d = d.child(self.shortcut_button(&instance, cx));
+                d
+            })
             .child(
                 button("instance-folder", "Open folder", Kind::Ghost, &t).on_click(
                     move |_, _, cx| {
@@ -1074,7 +1078,11 @@ impl Launcher {
                                     .child(played_line(&instance)),
                             ),
                     )
-                    .children(self.shortcut_note(&instance.id))
+                    .when(!cfg!(target_os = "android"), |d| {
+                        #[cfg(not(target_os = "android"))]
+                        let d = d.children(self.shortcut_note(&instance.id));
+                        d
+                    })
                     .child(actions)
                     .children(self.delete_confirmation(&instance, cx))
                     .into_any_element(),

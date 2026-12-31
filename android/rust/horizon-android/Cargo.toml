@@ -1,0 +1,23 @@
+[package]
+name = "horizon-android"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The bundled game in the Android app separate NativeActivity process"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android reads touch through winit and uses its own activity. Desktop controller backends
+# cannot reach Android input devices. Sound and the upstream game features remain enabled.
+horizon-client = { path = "../../../crates/horizon-client", default-features = false, features = ["audio", "horizon-extras"] }
+horizon-game = { path = "../../../crates/horizon-game", default-features = false, features = ["audio", "horizon-extras"] }
+
+[lints]
+workspace = true

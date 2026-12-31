@@ -657,13 +657,21 @@ impl Launcher {
                    field: Field,
                    placeholder: &'static str,
                    about: &'static str| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(caps(tr(label)).text_color(t.muted))
-                .child(this.field(field, tr(placeholder), 520., cx))
-                .child(text(theme::CAPTION).text_color(t.muted).child(tr(about)))
+            if cfg!(target_os = "android") && field != Field::LaunchEnv {
+                return None;
+            }
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(caps(tr(label)).text_color(t.muted))
+                    .child(
+                        this.field(field, tr(placeholder), 520., cx)
+                            .when(crate::touch_layout::current().touch, |d| d.w_full()),
+                    )
+                    .child(text(theme::CAPTION).text_color(t.muted).child(tr(about))),
+            )
         };
         let pre = row(
             self,
@@ -719,12 +727,12 @@ impl Launcher {
                 .gap(px(14.))
                 .px(px(14.))
                 .py(px(12.))
-                .ml(px(40.))
+                .when(!crate::touch_layout::current().touch, |d| d.ml(px(40.)))
                 .child(caps(tr("When it starts")).text_color(t.muted))
-                .child(pre)
-                .child(wrapper)
-                .child(env)
-                .child(post)
+                .children(pre)
+                .children(wrapper)
+                .children(env)
+                .children(post)
                 .children(self.linux_switches(cx))
                 .child(
                     div()
@@ -759,19 +767,27 @@ impl Launcher {
                    field: Field,
                    placeholder: &'static str,
                    about: &'static str| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(ui::text(13.5, FontWeight::MEDIUM, ink::FULL).child(tr(label)))
-                .child(this.field(field, tr(placeholder), 560., cx))
-                .child(ui::text(12.5, FontWeight::NORMAL, ink::NOTE).child(tr(about)))
+            if cfg!(target_os = "android") && field != Field::LaunchEnv {
+                return None;
+            }
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(ui::text(13.5, FontWeight::MEDIUM, ink::FULL).child(tr(label)))
+                    .child(
+                        this.field(field, tr(placeholder), 560., cx)
+                            .when(crate::touch_layout::current().touch, |d| d.w_full()),
+                    )
+                    .child(ui::text(12.5, FontWeight::NORMAL, ink::NOTE).child(tr(about))),
+            )
         };
         let mut body = div()
             .flex()
             .flex_col()
             .gap(px(18.))
-            .child(row(
+            .children(row(
                 self,
                 cx,
                 "Before the game",
@@ -779,7 +795,7 @@ impl Launcher {
                 "For example ./backup.sh",
                 "A shell command, run in the instance's folder. The game starts only if it succeeds.",
             ))
-            .child(row(
+            .children(row(
                 self,
                 cx,
                 "Run the game through",
@@ -787,7 +803,7 @@ impl Launcher {
                 "For example nice -n 5",
                 "A program and its arguments; the game's command line goes after them.",
             ))
-            .child(row(
+            .children(row(
                 self,
                 cx,
                 "After the game",
@@ -795,7 +811,7 @@ impl Launcher {
                 "For example ./backup.sh",
                 "A shell command, run in the instance's folder once the game has exited.",
             ))
-            .child(row(
+            .children(row(
                 self,
                 cx,
                 "Environment variables",

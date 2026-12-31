@@ -400,6 +400,7 @@ impl Launcher {
             importing: Default::default(),
             console: Default::default(),
             aside: while_playing::Aside::new(window.window_handle()),
+            #[cfg(not(target_os = "android"))]
             shortcuts: Default::default(),
             side_servers: horizon_launcher::servers::list(),
             sky,

@@ -19,41 +19,13 @@
 //!
 //! Without a pre-launch command the wrapper is the program itself, and no shell runs.
 use crate::backend::split_args;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Launch {
-    /// A shell command run in the instance's folder before the game; the game starts only if it
-    /// succeeds.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub pre_launch: String,
-    /// A command line the game runs through, such as `nice -n 5` (quotes group a word).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub wrapper: String,
-    /// A shell command run in the instance's folder after the game exits, whatever its exit.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub post_exit: String,
-    /// Environment variables for the game (and the two commands above).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub env: BTreeMap<String, String>,
-    /// Linux: run the game through Feral's GameMode (`gamemoderun`), when it is installed.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub gamemode: bool,
-    /// Linux: MangoHud's overlay (`mangohud`), when it is installed.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub mangohud: bool,
-    /// Linux: the dedicated graphics card of a computer with two (PRIME render offload).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub dedicated_gpu: bool,
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
-}
+mod config;
+pub use config::Launch;
 
 /// The memory slider's stops, in MiB.
 const SLIDER_STEP: u32 = 64;
@@ -167,6 +139,9 @@ impl Found {
     /// What is installed here: on Linux, `gamemoderun` and `mangohud` on the PATH, the cards
     /// under `/sys/class/drm`, and `/proc/driver/nvidia`.
     pub fn here() -> Found {
+        if cfg!(target_os = "android") {
+            return Found::default();
+        }
         if let Some(list) = std::env::var_os(TOOLS_ENV) {
             let list = list.to_string_lossy();
             let has = |n: &str| list.split(',').any(|w| w.trim() == n);
@@ -239,31 +214,31 @@ impl Launch {
     /// What it does, in one line, or None when nothing.
     pub fn summary(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if !self.pre_launch.trim().is_empty() {
+        if !cfg!(target_os = "android") && !self.pre_launch.trim().is_empty() {
             parts.push(crate::i18n::trf(
                 "runs {command} first",
                 &[("command", self.pre_launch.trim())],
             ));
         }
-        if !self.wrapper.trim().is_empty() {
+        if !cfg!(target_os = "android") && !self.wrapper.trim().is_empty() {
             parts.push(crate::i18n::trf(
                 "through {wrapper}",
                 &[("wrapper", self.wrapper.trim())],
             ));
         }
-        if !self.post_exit.trim().is_empty() {
+        if !cfg!(target_os = "android") && !self.post_exit.trim().is_empty() {
             parts.push(crate::i18n::trf(
                 "runs {command} after",
                 &[("command", self.post_exit.trim())],
             ));
         }
-        if self.gamemode {
+        if !cfg!(target_os = "android") && self.gamemode {
             parts.push(crate::i18n::tr("with GameMode").to_string());
         }
-        if self.mangohud {
+        if !cfg!(target_os = "android") && self.mangohud {
             parts.push(crate::i18n::tr("with MangoHud").to_string());
         }
-        if self.dedicated_gpu {
+        if !cfg!(target_os = "android") && self.dedicated_gpu {
             parts.push(crate::i18n::tr("on the dedicated GPU").to_string());
         }
         match self.env.len() {
@@ -340,7 +315,7 @@ pub fn after_exit(
     vars: &[(&'static str, OsString)],
 ) -> Option<Command> {
     let line = launch.post_exit.trim();
-    if line.is_empty() {
+    if cfg!(target_os = "android") || line.is_empty() {
         return None;
     }
     let mut cmd = match cfg!(windows) {
@@ -527,6 +502,12 @@ pub(crate) fn wrap_with_report(
     stop: &AtomicBool,
     ready: Option<&std::path::Path>,
 ) -> Result<Command, String> {
+    // Imported instances may retain desktop hooks. They remain in the metadata,
+    // while the Android activity receives only the portable game environment.
+    #[cfg(target_os = "android")]
+    let effective = launch.for_android();
+    #[cfg(target_os = "android")]
+    let launch = &effective;
     crate::run_leases::snapshot(&mut cmd);
     #[cfg(windows)]
     let cmd = crate::windows_runtime::redirect(cmd);

@@ -6,7 +6,12 @@ pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
 pub fn builder() -> std::thread::Builder {
-    std::thread::Builder::new().stack_size(GUEST_STACK_BYTES + HOST_HEADROOM)
+    let size = GUEST_STACK_BYTES + HOST_HEADROOM;
+    // Android measures below each calling frame. Leave startup frames room above the
+    // guest's required stack, as executable link settings do on other platforms.
+    #[cfg(target_os = "android")]
+    let size = size + HOST_HEADROOM;
+    std::thread::Builder::new().stack_size(size)
 }
 
 /// Starts a thread that may enter a guest: guest-sized and named `name`, and in debug builds it
@@ -364,6 +369,7 @@ fn inspect_here() -> Result<(), &'static str> {
 
 #[cfg(any(
     target_os = "linux",
+    target_os = "android",
     target_os = "freebsd",
     target_vendor = "apple",
     windows
@@ -374,6 +380,7 @@ const REQUIRED: usize = GUEST_STACK_BYTES + HOST_HEADROOM;
 /// stack: `check_current` keeps it.
 #[cfg(any(
     target_os = "linux",
+    target_os = "android",
     target_os = "freebsd",
     target_vendor = "apple",
     windows
@@ -388,6 +395,7 @@ fn refuse(why: String) -> Measured {
 /// `refusal` of the frame at `frame`, which has only `room` below it: it holds for the frames up to
 /// the lowest one with enough.
 #[cfg(any(
+    target_os = "android",
     target_os = "freebsd",
     target_vendor = "apple",
     all(test, target_arch = "x86_64", target_os = "linux")
@@ -404,6 +412,7 @@ fn unmeasured(why: &str) -> Measured {
 
 #[cfg(any(
     target_os = "linux",
+    target_os = "android",
     target_os = "freebsd",
     target_vendor = "apple",
     windows
@@ -417,6 +426,46 @@ fn too_small(size: usize, measured_by: &str) -> Measured {
 }
 
 /// Judges the calling thread's stack for its frame at `frame`.
+#[cfg(target_os = "android")]
+fn inspect(frame: usize) -> Measured {
+    let mut attr = std::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+    // SAFETY: pthread_self identifies this live thread and attr is writable. Only a
+    // successful pthread_getattr_np initializes attr, which is then destroyed once.
+    let (base, size) = unsafe {
+        if libc::pthread_getattr_np(libc::pthread_self(), attr.as_mut_ptr()) != 0 {
+            return refuse(
+                "cannot inspect the calling thread stack: pthread_getattr_np failed".into(),
+            );
+        }
+        let mut attr = attr.assume_init();
+        let mut base = std::ptr::null_mut();
+        let mut size = 0;
+        let result = libc::pthread_attr_getstack(&attr, &mut base, &mut size);
+        libc::pthread_attr_destroy(&mut attr);
+        if result != 0 {
+            return refuse(
+                "cannot inspect the calling thread stack: pthread_attr_getstack failed".into(),
+            );
+        }
+        (base.addr(), size)
+    };
+    let Some(end) = base.checked_add(size) else {
+        return refuse("the calling thread's stack bounds overflow".into());
+    };
+    if !(base..end).contains(&frame) {
+        return refuse("the calling frame is outside the pthread stack bounds".into());
+    }
+    // Android's supported architectures use descending stacks. Count the space below the
+    // frame, so a large reservation cannot admit guest entry after host frames consumed it.
+    let room = frame - base;
+    if room < REQUIRED {
+        return below(frame, room, too_small(room, "pthread_attr_getstack"));
+    }
+    Ok(base + REQUIRED)
+}
+
+/// Judges the calling thread's stack for its frame at `frame`.
+#[cfg(not(target_os = "android"))]
 fn inspect(frame: usize) -> Measured {
     // Not every platform counts below it.
     let _ = frame;
@@ -1248,9 +1297,12 @@ mod tests {
     }
 
     /// Checks at least `depth` times 4 KiB below where it starts.
-    #[cfg(all(
-        target_arch = "x86_64",
-        any(target_vendor = "apple", target_os = "linux")
+    #[cfg(any(
+        target_os = "android",
+        all(
+            target_arch = "x86_64",
+            any(target_vendor = "apple", target_os = "linux")
+        )
     ))]
     fn deep_check(depth: usize) -> Result<(), &'static str> {
         let frame = std::hint::black_box([1u8; 4096]);
@@ -1260,6 +1312,21 @@ mod tests {
         let result = deep_check(depth - 1);
         std::hint::black_box(&frame);
         result
+    }
+
+    #[cfg(target_os = "android")]
+    #[test]
+    fn android_stack_checks_count_room_below_the_current_frame() {
+        std::thread::Builder::new()
+            .stack_size(super::REQUIRED + 2 * 1024 * 1024)
+            .spawn(|| {
+                assert_eq!(super::check_current(), Ok(()));
+                assert!(deep_check(1024).is_err());
+                assert_eq!(super::check_current(), Ok(()));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[cfg(all(
@@ -1279,6 +1346,7 @@ mod tests {
 
     #[cfg(any(
         target_os = "linux",
+        target_os = "android",
         target_os = "freebsd",
         target_vendor = "apple",
         windows
@@ -1294,6 +1362,7 @@ mod tests {
 
     #[cfg(not(any(
         target_os = "linux",
+        target_os = "android",
         target_os = "freebsd",
         target_vendor = "apple",
         windows

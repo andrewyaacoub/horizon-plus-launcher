@@ -57,6 +57,11 @@ impl SheetTab {
                 "play",
                 "How the game starts and how much it may use.",
             ),
+            SheetTab::Hooks if cfg!(target_os = "android") => (
+                "Environment variables",
+                "sliders-horizontal",
+                "Environment variables",
+            ),
             SheetTab::Hooks => (
                 "Launch commands",
                 "computer-terminal-01",
@@ -772,6 +777,7 @@ impl Launcher {
         {
             rows = rows.child(self.steam_shortcuts(editing, cx));
         }
+        #[cfg(not(target_os = "android"))]
         if own {
             let has = self.has_shortcut(&id);
             rows = rows.child(ui::setting_row(

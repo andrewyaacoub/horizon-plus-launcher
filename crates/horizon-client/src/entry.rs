@@ -4,6 +4,10 @@ use horizon_mod_package::selection::{Argument, LaunchArguments};
 pub(crate) mod dedicated_arguments;
 pub(crate) mod runtime_environment;
 
+/// The Android host installs its activity before preparing the game's startup.
+#[cfg(target_os = "android")]
+pub use crate::window::{AndroidApp, set_android_app};
+
 /// ios: the command line a host gave instead of the process's own (the iOS app, which starts the
 /// game from a button rather than as a process). Set once, before [`prepare`].
 static ARGS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();

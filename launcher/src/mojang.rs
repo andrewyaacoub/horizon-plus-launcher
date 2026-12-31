@@ -1,8 +1,9 @@
 //! The player's own download of the pinned version from Mojang, for a signed-in account that
 //! owns Minecraft: Java Edition (#434), as other launchers get it: the version JSON, the client
-//! jar, this system's libraries and the assets (the sounds), each checked against its sha1,
-//! in the official launcher's layout in the launcher's data folder. sources.rs then finds them
-//! there like any launcher's. Nothing of Mojang's is part of Horizon.
+//! jar, this system's libraries and the assets (the sounds), each checked against its sha1.
+//! The native Android assembler needs the client and assets but no desktop JVM libraries.
+//! Files use the official launcher's layout in the launcher's data folder; sources.rs finds
+//! them there like any launcher's. Nothing of Mojang's is part of Horizon.
 //!
 //! Each file is checked against the size and sha1 Mojang lists, and written whole. A download
 //! stopped half way (cancelled, no network) keeps the files it finished: the next one fetches
@@ -110,7 +111,11 @@ fn download_with(
     let libraries = manifest["libraries"]
         .as_array()
         .ok_or("The version file has no libraries")?;
-    for library in libraries.iter().filter(|l| allowed(l, os)) {
+    // The Android route assembles resources for the linked Rust game, without a JVM.
+    for library in libraries
+        .iter()
+        .filter(|l| os != "android" && allowed(l, os))
+    {
         // Before 1.19 a library's natives for this system are a classifier of its own.
         let native = native_classifier(library, os)
             .map(|key| &library["downloads"]["classifiers"][key.as_str()]);
@@ -133,7 +138,7 @@ fn download_with(
     // The logging setup the game is started with (`logging.client.argument`): for 1.7 to 1.18,
     // Mojang's fixed one is what keeps Log4Shell out.
     let logging = &manifest["logging"]["client"]["file"];
-    if !logging.is_null() {
+    if os != "android" && !logging.is_null() {
         game.push(File {
             url: text(logging, "url")?,
             sha1: text(logging, "sha1")?,

@@ -1475,6 +1475,47 @@ fn the_secrets_file_keeps_sign_ins_across_starts() {
 }
 
 #[test]
+fn android_sign_ins_persist_in_the_app_private_home() {
+    let home = tempfile::tempdir().unwrap();
+    let app_home = Some(home.path().as_os_str().to_owned());
+    let first = android_store(app_home.clone());
+    assert!(first.persistent());
+    let signed_in = secrets("android-mc-secret", true);
+    let mut accounts = Accounts::default();
+    accounts.add(first.as_ref(), notch(), &signed_in).unwrap();
+    drop(first);
+
+    let next = android_store(app_home);
+    let kept = secrets_in(next.as_ref(), UUID).expect("kept across Android process starts");
+    assert_eq!(kept.minecraft_token, signed_in.minecraft_token);
+    assert_eq!(kept.refresh_token, signed_in.refresh_token);
+    let file = home.path().join(".horizon-accounts").join(SECRETS_FILE);
+    let sealed = std::fs::read(&file).unwrap();
+    assert!(sealed.starts_with(SEALED));
+    assert!(!sealed
+        .windows(b"android-mc-secret".len())
+        .any(|bytes| bytes == b"android-mc-secret"));
+    accounts.remove(next.as_ref(), UUID).unwrap();
+    assert_eq!(next.get(UUID).unwrap(), None);
+    assert!(!file.exists());
+}
+
+#[test]
+fn android_sign_in_storage_fails_without_an_absolute_app_home() {
+    for home in [
+        None,
+        Some(std::ffi::OsString::new()),
+        Some(std::ffi::OsString::from("relative-home")),
+    ] {
+        let store = android_store(home);
+        let said = store.set(UUID, "unsaved-secret").unwrap_err();
+        assert_eq!(store.get(UUID).unwrap_err(), said);
+        assert_eq!(store.delete(UUID).unwrap_err(), said);
+        assert!(!said.contains("unsaved-secret"));
+    }
+}
+
+#[test]
 fn a_broken_secrets_file_is_an_error_that_never_shows_it() {
     let path = secrets_file("broken");
     let store = FileStore::new(path.clone());

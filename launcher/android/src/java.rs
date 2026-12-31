@@ -3,7 +3,7 @@
 use android_activity::{AndroidApp, AndroidAppWaker};
 use jni::objects::{JClass, JObject, JObjectArray, JString, JValue};
 use jni::{JNIEnv, NativeMethod};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -114,6 +114,48 @@ pub fn activity<T>(
         let _ = env.exception_clear();
     }
     answer.ok()
+}
+
+/// Opens the bundled game in its dedicated Android process.
+///
+/// Android may reject a posted launch after this returns. The activity records those failures
+/// in the same atomic completion file that the game's process monitor observes.
+pub fn open_game(folder: &Path, built: Option<&Path>) -> Result<(), String> {
+    let folder = folder
+        .to_str()
+        .ok_or_else(|| "the Android game folder is not UTF-8".to_owned())?;
+    let built = built
+        .map(|path| {
+            path.to_str()
+                .ok_or_else(|| "the Android build folder is not UTF-8".to_owned())
+        })
+        .transpose()?;
+    let error = activity(|env, activity| {
+        let folder = env.new_string(folder)?;
+        let built = built.map(|path| env.new_string(path)).transpose()?;
+        let null = JObject::null();
+        let built = built.as_ref().map_or(&null, AsRef::as_ref);
+        let error = env
+            .call_method(
+                activity,
+                "openGame",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&folder), JValue::Object(built)],
+            )?
+            .l()?;
+        if error.is_null() {
+            Ok(None)
+        } else {
+            let error = JString::from(error);
+            let message: String = env.get_string(&error)?.into();
+            Ok(Some(message))
+        }
+    })
+    .ok_or_else(|| "the Android game activity is unavailable".to_owned())?;
+    match error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 /// Calls the activity's `name`, which takes one string.

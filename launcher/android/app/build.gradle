@@ -3,13 +3,17 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.0.21'
 }
 
-// Keep the Rust artifacts in the Android build directory. Only the UI library
-// for the selected ABI goes in the APK, alongside the small Android activity.
 def launcher = rootProject.projectDir.parentFile
+def sourceRoot = launcher.parentFile
 def rustTarget = layout.buildDirectory.dir('cargo').get().asFile
+def gameTarget = layout.buildDirectory.dir('game-cargo').get().asFile
 def nativeLibs = layout.buildDirectory.dir('generated/jniLibs').get().asFile
-def rustLibrary = 'libhorizon_plus_launcher.so'
-def rustOutput = new File(rustTarget, 'aarch64-linux-android/release/examples/' + rustLibrary)
+def generatedAssets = layout.buildDirectory.dir('generated/runtimeAssets').get().asFile
+def target = 'aarch64-linux-android/release'
+def uiOutput = new File(rustTarget, "$target/examples/libhorizon_plus_launcher.so")
+def monitorOutput = new File(rustTarget, "$target/examples/horizon_android_launcher")
+def setupOutput = new File(rustTarget, "$target/examples/horizon_android_setup")
+def gameOutput = new File(gameTarget, "$target/libhorizon_android.so")
 
 android {
     namespace 'dev.horizon.android'
@@ -18,8 +22,8 @@ android {
         applicationId 'dev.horizon.android'
         minSdk 26
         targetSdk 35
-        versionCode 169
-        versionName '0.2.168-plus.2'
+        versionCode 170
+        versionName '0.2.168-plus.3'
         ndk { abiFilters 'arm64-v8a' }
     }
     compileOptions {
@@ -28,23 +32,90 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     sourceSets.main.jniLibs.srcDir(nativeLibs)
+    sourceSets.main.assets.srcDir(generatedAssets)
+    // Executable helpers are installed in nativeLibraryDir, which Android permits
+    // the app to execute. A download or an app-data path cannot supply an executable.
     packaging.jniLibs.useLegacyPackaging = true
 }
 
-// cargo-ndk selects the linker and cross C/C++ toolchain. Cargo tracks the
-// sources of the launcher and its sibling path dependencies incrementally.
 def rustUi = tasks.register('compileRustUi', Exec) {
     workingDir launcher
     commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '--platform', '26', 'build',
         '--locked', '--release', '--target-dir', rustTarget.absolutePath,
-        '--no-default-features', '--features', 'android-ui', '--example', 'horizon_plus_launcher'
+        '--no-default-features', '--features', 'android-ui',
+        '--example', 'horizon_plus_launcher', '--example', 'horizon_android_launcher',
+        '--example', 'horizon_android_setup'
     doLast {
-        if (!rustOutput.isFile()) throw new GradleException("Missing Rust library $rustOutput")
+        [uiOutput, monitorOutput, setupOutput].each { file ->
+            if (!file.isFile()) throw new GradleException("Missing Rust output $file")
+        }
     }
 }
-def stageUi = tasks.register('stageRustUi', Sync) {
+def rustGame = tasks.register('compileRustGame', Exec) {
+    // Keep both Cargo workspaces sequential on memory-constrained build workers.
     dependsOn rustUi
-    from rustOutput
-    into new File(nativeLibs, 'arm64-v8a')
+    workingDir sourceRoot
+    commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '--platform', '26', 'build',
+        '--locked', '--release', '--target-dir', gameTarget.absolutePath,
+        '--package', 'horizon-android', '--no-default-features'
+    doLast {
+        if (!gameOutput.isFile()) throw new GradleException("Missing game library $gameOutput")
+    }
 }
-tasks.named('preBuild').configure { dependsOn stageUi }
+def stageNative = tasks.register('stageRustNative', Sync) {
+    dependsOn rustUi, rustGame
+    into new File(nativeLibs, 'arm64-v8a')
+    from uiOutput
+    from gameOutput
+    from(monitorOutput) { rename { 'libhorizon_launcher.so' } }
+    from(setupOutput) { rename { 'libhorizon_setup.so' } }
+}
+def stageAssets = tasks.register('stageRuntimeAssets') {
+    inputs.file(new File(sourceRoot, 'research-lock.json'))
+    // A source archive can explicitly supply its commit, otherwise use Git.
+    def explicitRevision = providers.gradleProperty('horizonRevision')
+    def factsPath = providers.gradleProperty('horizonFacts')
+    if (factsPath.isPresent()) inputs.file(file(factsPath.get()))
+    outputs.dir(generatedAssets)
+    outputs.upToDateWhen { false }
+    doLast {
+        generatedAssets.mkdirs()
+        def revision = explicitRevision.orNull
+        def archiveRevision = new File(sourceRoot, 'SOURCE_REVISION')
+        if (revision == null && archiveRevision.isFile()) {
+            revision = archiveRevision.getText('UTF-8').trim()
+        }
+        if (revision == null) {
+            def bytes = new ByteArrayOutputStream()
+            exec {
+                workingDir sourceRoot
+                commandLine 'git', 'rev-parse', 'HEAD'
+                standardOutput = bytes
+            }
+            revision = bytes.toString('UTF-8').trim()
+        }
+        if (!(revision ==~ /[0-9a-f]{40}/)) {
+            throw new GradleException('horizonRevision must be the 40-character source commit')
+        }
+        new File(generatedAssets, 'revision.txt').setText(revision + '\n', 'UTF-8')
+        copy {
+            from new File(sourceRoot, 'research-lock.json')
+            into generatedAssets
+        }
+        def destination = new File(generatedAssets, 'horizon-facts.zip')
+        if (factsPath.isPresent()) {
+            def facts = file(factsPath.get())
+            if (!facts.isFile()) throw new GradleException("Missing computed facts archive $facts")
+            copy {
+                from facts
+                into generatedAssets
+                rename { 'horizon-facts.zip' }
+            }
+        } else {
+            // Facts are optional at packaging time. The setup helper reports their
+            // absence and never marks missing resources as successfully prepared.
+            delete destination
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn stageNative, stageAssets }

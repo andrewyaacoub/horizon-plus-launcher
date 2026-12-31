@@ -103,8 +103,17 @@ jobs:
           with zipfile.ZipFile("dist/horizon-plus-launcher-arm64-debug.apk") as apk:
               assert apk.testzip() is None
               libraries = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
-              assert "lib/arm64-v8a/libhorizon_plus_launcher.so" in libraries, libraries
+              required = {
+                  "lib/arm64-v8a/libhorizon_plus_launcher.so",
+                  "lib/arm64-v8a/libhorizon_launcher.so",
+                  "lib/arm64-v8a/libhorizon_setup.so",
+                  "lib/arm64-v8a/libhorizon_android.so",
+              }
+              assert required.issubset(libraries), required.difference(libraries)
               assert all(name.startswith("lib/arm64-v8a/") for name in libraries), libraries
+              revision = apk.read("assets/revision.txt").decode().strip()
+              assert len(revision) == 40 and all(c in "0123456789abcdef" for c in revision)
+              assert apk.read("assets/research-lock.json")
               print("Verified ARM64 native libraries", libraries)
           PY
           cd dist
