@@ -79,6 +79,7 @@ fn run_launcher() {
     if let Some(code) = backend::prepare_job::worker() {
         std::process::exit(code);
     }
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     horizon_platform::mod_package::holder::retain_capability();
     if let Some(code) = native_mods::internals_rustc_wrapper() {
         std::process::exit(code);
