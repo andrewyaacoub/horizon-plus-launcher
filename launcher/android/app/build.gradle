@@ -15,6 +15,32 @@ def monitorOutput = new File(rustTarget, "$target/examples/horizon_android_launc
 def setupOutput = new File(rustTarget, "$target/examples/horizon_android_setup")
 def gameOutput = new File(gameTarget, "$target/libhorizon_android.so")
 
+// Resolve lazily once, so the bundled game's identity and APK metadata also agree
+// when building an extracted source archive without Git metadata.
+def resolvedRevision = null
+def sourceRevision = providers.provider {
+    if (resolvedRevision != null) return resolvedRevision
+    def revision = providers.gradleProperty('horizonRevision').orNull
+    def archiveRevision = new File(sourceRoot, 'SOURCE_REVISION')
+    if (revision == null && archiveRevision.isFile()) {
+        revision = archiveRevision.getText('UTF-8').trim()
+    }
+    if (revision == null) {
+        def bytes = new ByteArrayOutputStream()
+        exec {
+            workingDir sourceRoot
+            commandLine 'git', 'rev-parse', 'HEAD'
+            standardOutput = bytes
+        }
+        revision = bytes.toString('UTF-8').trim()
+    }
+    if (!(revision ==~ /[0-9a-f]{40}/)) {
+        throw new GradleException('horizonRevision must be the 40-character source commit')
+    }
+    resolvedRevision = revision
+    revision
+}
+
 android {
     namespace 'dev.horizon.android'
     compileSdk 35
@@ -58,6 +84,9 @@ def rustGame = tasks.register('compileRustGame', Exec) {
     commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '--platform', '26', 'build',
         '--locked', '--release', '--target-dir', gameTarget.absolutePath,
         '--package', 'horizon-android', '--no-default-features'
+    doFirst {
+        environment 'HORIZON_GAME_BUILD_ID', sourceRevision.get()
+    }
     doLast {
         if (!gameOutput.isFile()) throw new GradleException("Missing game library $gameOutput")
     }
@@ -72,31 +101,13 @@ def stageNative = tasks.register('stageRustNative', Sync) {
 }
 def stageAssets = tasks.register('stageRuntimeAssets') {
     inputs.file(new File(sourceRoot, 'research-lock.json'))
-    // A source archive can explicitly supply its commit, otherwise use Git.
-    def explicitRevision = providers.gradleProperty('horizonRevision')
     def factsPath = providers.gradleProperty('horizonFacts')
     if (factsPath.isPresent()) inputs.file(file(factsPath.get()))
     outputs.dir(generatedAssets)
     outputs.upToDateWhen { false }
     doLast {
         generatedAssets.mkdirs()
-        def revision = explicitRevision.orNull
-        def archiveRevision = new File(sourceRoot, 'SOURCE_REVISION')
-        if (revision == null && archiveRevision.isFile()) {
-            revision = archiveRevision.getText('UTF-8').trim()
-        }
-        if (revision == null) {
-            def bytes = new ByteArrayOutputStream()
-            exec {
-                workingDir sourceRoot
-                commandLine 'git', 'rev-parse', 'HEAD'
-                standardOutput = bytes
-            }
-            revision = bytes.toString('UTF-8').trim()
-        }
-        if (!(revision ==~ /[0-9a-f]{40}/)) {
-            throw new GradleException('horizonRevision must be the 40-character source commit')
-        }
+        def revision = sourceRevision.get()
         new File(generatedAssets, 'revision.txt').setText(revision + '\n', 'UTF-8')
         copy {
             from new File(sourceRoot, 'research-lock.json')

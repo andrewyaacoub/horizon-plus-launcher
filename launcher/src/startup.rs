@@ -164,11 +164,10 @@ pub fn android_main(app: horizon_gpui_android::AndroidApp) {
     horizon_launcher::launcher_log::start();
     let application = horizon_gpui_android::application(app, |_, density| density.max(1.));
     horizon_launcher::android::opens(horizon_gpui_android::open_game);
-    if let Err(error) = horizon_launcher::android::start() {
-        horizon_launcher::launcher_log::info(&format!(
-            "Android game initialization failed: {error}"
-        ));
-    }
+    horizon_launcher::launcher_log::outcome(
+        "Android game initialization",
+        horizon_launcher::android::start().is_ok(),
+    );
     open_launcher(application, None);
 }
 

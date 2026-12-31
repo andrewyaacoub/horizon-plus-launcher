@@ -1477,13 +1477,14 @@ impl Launcher {
             this.select_instance(i);
             this.go(Page::Play);
         };
-        let (edit, copy, export, launch, shortcut) = (
-            instance.clone(),
+        let (edit, copy, export, launch) = (
             instance.clone(),
             instance.clone(),
             instance.clone(),
             instance.clone(),
         );
+        #[cfg(not(target_os = "android"))]
+        let shortcut = instance.clone();
         let home = instance.home.clone();
         let labels = [
             tr("Edit…"),
@@ -1491,11 +1492,6 @@ impl Launcher {
             tr("Open folder"),
             tr("Export…"),
             tr("Launch…"),
-            if self.has_shortcut(&instance.id) {
-                tr("Remove the desktop shortcut")
-            } else {
-                tr("Create a desktop shortcut")
-            },
             if instance.kind == InstanceKind::Default {
                 if confirm {
                     tr("Click again to remove")
@@ -1508,8 +1504,24 @@ impl Launcher {
                 tr("Delete…")
             },
         ];
-        let [edit_label, copy_label, folder_label, export_label, launch_label, shortcut_label, delete_label] =
+        let [edit_label, copy_label, folder_label, export_label, launch_label, delete_label] =
             labels;
+        #[cfg(not(target_os = "android"))]
+        let shortcut_label = if self.has_shortcut(&instance.id) {
+            tr("Remove the desktop shortcut")
+        } else {
+            tr("Create a desktop shortcut")
+        };
+        #[cfg(not(target_os = "android"))]
+        let labels = [
+            edit_label,
+            copy_label,
+            folder_label,
+            export_label,
+            launch_label,
+            shortcut_label,
+            delete_label,
+        ];
         let viewport_width = f32::from(viewport.width);
         let width = ui::menu_content_width(window, &labels)
             .max(250.)
@@ -1575,16 +1587,17 @@ impl Launcher {
                         cx.notify();
                     },
                 )),
-            )
-            .child(
-                item("shortcut", "link-01", shortcut_label.into()).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.row_menu.open = None;
-                        this.toggle_shortcut(shortcut.id.clone(), shortcut.name.clone());
-                        cx.notify();
-                    },
-                )),
             );
+        #[cfg(not(target_os = "android"))]
+        {
+            menu = menu.child(item("shortcut", "link-01", shortcut_label.into()).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.row_menu.open = None;
+                    this.toggle_shortcut(shortcut.id.clone(), shortcut.name.clone());
+                    cx.notify();
+                }),
+            ));
+        }
         // Horizon's own instance can be removed once another instance exists; none while a game runs.
         let can_delete = (instance.kind != InstanceKind::Default || self.instances.list.len() > 1)
             && !self.game_running()

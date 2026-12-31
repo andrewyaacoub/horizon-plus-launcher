@@ -962,9 +962,11 @@ impl Launcher {
                     PlayItem::Play,
                 ));
             }
+            #[cfg(not(target_os = "android"))]
             let id = self
                 .selected_instance()
                 .map(|i| (i.id.clone(), i.name.clone()));
+            #[cfg(not(target_os = "android"))]
             if let Some((id, _)) = &id {
                 let has = self.has_shortcut(id);
                 items.push((
@@ -995,6 +997,7 @@ impl Launcher {
                     cx.notify();
                 }));
             for (key, label, note, locked, what) in items {
+                #[cfg(not(target_os = "android"))]
                 let id = id.clone();
                 let item = ui::menu_item(key, label, note, locked, &t);
                 menu = menu.child(if locked {
@@ -1010,11 +1013,13 @@ impl Launcher {
                         match what {
                             PlayItem::Prepare => this.prepare(backend::MinecraftFrom::Install),
                             PlayItem::Play => this.play(),
+                            #[cfg(not(target_os = "android"))]
                             PlayItem::Shortcut => {
                                 if let Some((id, name)) = id.clone() {
                                     this.toggle_shortcut(id, name);
                                 }
                             }
+                            #[cfg(not(target_os = "android"))]
                             PlayItem::Command => {
                                 if let Some((id, _)) = &id {
                                     copy_to_clipboard(
@@ -1747,11 +1752,14 @@ fn since(ago: Duration, days: i64, date: &str) -> String {
 enum PlayItem {
     Prepare,
     Play,
+    #[cfg(not(target_os = "android"))]
     Shortcut,
+    #[cfg(not(target_os = "android"))]
     Command,
 }
 
 /// The command that plays instance `id` without the window, as its desktop shortcut runs it.
+#[cfg(not(target_os = "android"))]
 fn launch_command(id: &str) -> String {
     format!("horizon-launcher play --instance {id}")
 }
