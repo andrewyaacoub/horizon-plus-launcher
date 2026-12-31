@@ -14,7 +14,7 @@ mod window;
 
 pub use android_activity::AndroidApp;
 pub use field::Field;
-pub use java::{activity, crash, on_opened, working};
+pub use java::{activity, crash, on_opened, safe_insets, working};
 
 /// The application on `app`'s surface. `scale` answers how many of the surface's pixels a logical
 /// one is, from the surface's size and the screen's density (1 for 160 dots per inch).

@@ -59,11 +59,21 @@ impl Render for Launcher {
         self.cert_focused = self.cert_focus.is_focused(window);
         self.settings_query_focused = self.settings_query_focus.is_focused(window);
         let size = window.viewport_size();
+        #[cfg(target_os = "android")]
+        let insets = horizon_gpui_android::safe_insets();
+        #[cfg(not(target_os = "android"))]
+        let insets = [0; 4];
+        let safe = touch_layout::SafeArea::new(
+            size.width.into(),
+            size.height.into(),
+            window.scale_factor(),
+            insets,
+        );
         // A hardware key or a paired mouse should not shrink buttons between taps.
         self.rail.touch_seen |= window.last_input_was_touch();
         let layout = touch_layout::begin(
-            size.width.into(),
-            size.height.into(),
+            safe.width,
+            safe.height,
             touch_layout::native_or_preview() || self.rail.touch_seen,
             if t.glass { frame::RAIL } else { theme::SIDEBAR },
             theme::PAGE_GUTTER,
@@ -73,8 +83,8 @@ impl Render for Launcher {
         } else if !self.rail.drawer_open {
             self.row_menu.open = None;
         }
-        self.window_width = f32::from(size.width);
-        self.window_long_side = f32::from(size.width).max(f32::from(size.height));
+        self.window_width = safe.width;
+        self.window_long_side = safe.width.max(safe.height);
         self.scale_factor = window.scale_factor();
         let shown = if t.glass && self.page == Page::Settings {
             self.behind
@@ -217,7 +227,7 @@ impl Render for Launcher {
                             } else {
                                 28.
                             }))
-                            .pb(px(48.))
+                            .pb(px(if layout.touch { 16. } else { 48. }))
                             .child(content),
                     ),
                 &t,
@@ -262,7 +272,13 @@ impl Render for Launcher {
             )
             .flex_1()
             .min_h_0()
-            .when(t.glass, |d| d.mt(px(crate::glass::CONTENT_INSET)))
+            .when(t.glass, |d| {
+                d.mt(px(if layout.short {
+                    8.
+                } else {
+                    crate::glass::CONTENT_INSET
+                }))
+            })
             .child(self.rubber_lift(cx));
         let mut root = div()
             .id("root")
@@ -481,6 +497,11 @@ impl Render for Launcher {
             .flex_col()
             .relative()
             .size_full()
+            // The backdrop is a sibling of this view, so it still reaches every screen edge.
+            .pl(px(safe.left))
+            .pt(px(safe.top))
+            .pr(px(safe.right))
+            .pb(px(safe.bottom))
             .children(titlebar::render(&t, window))
             .children(self.settings_save_notice(cx))
             .child(root.flex_1().min_h_0())

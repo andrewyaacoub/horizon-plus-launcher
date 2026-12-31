@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -18,6 +19,8 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -35,6 +38,7 @@ class LauncherActivity : NativeActivity() {
         @JvmStatic private external fun typed(back: Int, text: String)
         @JvmStatic private external fun enter()
         @JvmStatic private external fun placed(x: Int, y: Int)
+        @JvmStatic private external fun safeInsets(left: Int, top: Int, right: Int, bottom: Int)
         @JvmStatic private external fun picked(id: Long, files: Array<String>)
         @JvmStatic private external fun opened(file: String)
 
@@ -43,6 +47,7 @@ class LauncherActivity : NativeActivity() {
     }
 
     private lateinit var surface: SurfaceView
+    private var bridgeReady = false
     private var editing = false
     private var picking: Long? = null
     private var exporting: File? = null
@@ -59,16 +64,28 @@ class LauncherActivity : NativeActivity() {
         // Keep NativeActivity's input queue. Before attachment, route its surface callbacks
         // to a single view that can resize above the IME and inside landscape cutouts.
         window.takeSurface(null)
+        configureFullscreen()
+        val content = requireNotNull(findViewById<View>(android.R.id.content))
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
-            val content = requireNotNull(findViewById<View>(android.R.id.content))
             content.setOnApplyWindowInsetsListener { view, insets ->
-                val edges = insets.getInsets(
-                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
-                        WindowInsets.Type.ime()
-                )
-                view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+                // Only the keyboard resizes the native surface. System bars overlay the
+                // scene when swiped in, and cutout safety is applied to the Rust controls.
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                if (view.paddingBottom != ime.bottom) view.setPadding(0, 0, 0, ime.bottom)
+                reportSafeInsets(insets)
                 WindowInsets.CONSUMED
+            }
+        } else {
+            // Fullscreen windows on older Android versions do not reliably adjustResize.
+            // Keep the editor visible using the keyboard's visible display frame instead.
+            val visible = Rect()
+            content.viewTreeObserver.addOnGlobalLayoutListener {
+                content.getWindowVisibleDisplayFrame(visible)
+                val hidden = (window.decorView.height - visible.bottom).coerceAtLeast(0)
+                val keyboard = if (hidden > 100 * resources.displayMetrics.density) hidden else 0
+                if (content.paddingBottom != keyboard) content.setPadding(0, 0, 0, keyboard)
+                content.rootWindowInsets?.let(::reportSafeInsets)
             }
         }
         surface = object : SurfaceView(this) {
@@ -89,7 +106,49 @@ class LauncherActivity : NativeActivity() {
         addContentView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
+    @Suppress("DEPRECATION")
+    private fun configureFullscreen() {
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.apply {
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+    }
+
+    private fun reportSafeInsets(insets: WindowInsets) {
+        if (!bridgeReady) return
+        val cutout = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout else null
+        safeInsets(cutout?.safeInsetLeft ?: 0, cutout?.safeInsetTop ?: 0,
+            cutout?.safeInsetRight ?: 0, cutout?.safeInsetBottom ?: 0)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) configureFullscreen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        configureFullscreen()
+    }
+
     fun ready() = runOnUiThread {
+        bridgeReady = true
+        surface.rootWindowInsets?.let(::reportSafeInsets)
+        surface.requestApplyInsets()
         val position = IntArray(2)
         fun report() {
             surface.getLocationInWindow(position)
@@ -105,7 +164,10 @@ class LauncherActivity : NativeActivity() {
         if (shown) surface.requestFocus()
         ime.restartInput(surface)
         if (shown) ime.showSoftInput(surface, 0)
-        else ime.hideSoftInputFromWindow(surface.windowToken, 0)
+        else {
+            ime.hideSoftInputFromWindow(surface.windowToken, 0)
+            configureFullscreen()
+        }
     }
 
     // GPUI owns the field and caret. Keep just the IME's edits since the last tap. Android

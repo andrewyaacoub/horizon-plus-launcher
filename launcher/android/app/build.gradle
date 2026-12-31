@@ -18,8 +18,8 @@ android {
         applicationId 'dev.horizon.android'
         minSdk 26
         targetSdk 35
-        versionCode 168
-        versionName '0.2.168'
+        versionCode 169
+        versionName '0.2.168-plus.2'
         ndk { abiFilters 'arm64-v8a' }
     }
     compileOptions {

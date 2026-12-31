@@ -14,6 +14,8 @@ pub(crate) enum Told {
     Enter,
     /// Where the surface is in the activity's window, whose touches come here.
     Placed(i32, i32),
+    /// The cutout changed; redraw with the updated safe control area.
+    Insets,
     /// The files chosen for [`pick`]'s number; none when the player went back.
     Picked(i64, Vec<PathBuf>),
 }
@@ -21,6 +23,12 @@ pub(crate) enum Told {
 static APP: Mutex<Option<(AndroidApp, AndroidAppWaker)>> = Mutex::new(None);
 static TOLD: Mutex<Vec<Told>> = Mutex::new(Vec::new());
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+static SAFE_INSETS: Mutex<[i32; 4]> = Mutex::new([0; 4]);
+
+/// Physical pixels to keep controls clear of a cutout, in left/top/right/bottom order.
+pub fn safe_insets() -> [i32; 4] {
+    *SAFE_INSETS.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The files other apps opened with this one since the last call.
 pub fn on_opened() -> Vec<PathBuf> {
@@ -48,6 +56,7 @@ pub(crate) fn start(app: &AndroidApp) {
     // The OS can create another activity in the same process. Reconnect the
     // bridge to its input queue and discard callbacks from the previous one.
     let _ = told();
+    *SAFE_INSETS.lock().unwrap_or_else(PoisonError::into_inner) = [0; 4];
     *APP.lock().unwrap_or_else(PoisonError::into_inner) = Some((app.clone(), app.create_waker()));
     activity(|env, activity| {
         let class = env.get_object_class(activity)?;
@@ -63,6 +72,7 @@ pub(crate) fn start(app: &AndroidApp) {
                 method("typed", "(ILjava/lang/String;)V", typed as *mut _),
                 method("enter", "()V", enter as *mut _),
                 method("placed", "(II)V", placed as *mut _),
+                method("safeInsets", "(IIII)V", insets as *mut _),
                 method("picked", "(J[Ljava/lang/String;)V", picked as *mut _),
                 method("opened", "(Ljava/lang/String;)V", opened as *mut _),
             ],
@@ -197,6 +207,19 @@ extern "system" fn enter(_: JNIEnv, _: JClass) {
 
 extern "system" fn placed(_: JNIEnv, _: JClass, x: i32, y: i32) {
     tell(Told::Placed(x, y));
+}
+
+extern "system" fn insets(_: JNIEnv, _: JClass, left: i32, top: i32, right: i32, bottom: i32) {
+    let next = [left, top, right, bottom].map(|edge| edge.max(0));
+    let changed = {
+        let mut current = SAFE_INSETS.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = *current != next;
+        *current = next;
+        changed
+    };
+    if changed {
+        tell(Told::Insets);
+    }
 }
 
 extern "system" fn picked(mut env: JNIEnv, _: JClass, id: i64, files: JObjectArray) {

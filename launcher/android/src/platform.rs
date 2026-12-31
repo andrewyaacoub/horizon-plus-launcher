@@ -5,8 +5,12 @@ use crate::input::{press, Input};
 use crate::java::{self, Told};
 use crate::queue::Tasks;
 use crate::window::{State, Window};
+
+#[path = "frame_pacing.rs"]
+mod frame_pacing;
 use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent};
 use anyhow::{anyhow, Result};
+use frame_pacing::FrameClock;
 use futures::channel::oneshot;
 use gpui::{
     px, size, Action, ActivityGuard, AnyWindowHandle, BackgroundExecutor, Bounds, ClipboardItem,
@@ -26,9 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long tasks may keep the thread from drawing.
-const TASKS: Duration = Duration::from_millis(6);
-/// Between two frames that had nothing to draw, for what counts frames.
-const IDLE_FRAME: Duration = Duration::from_millis(8);
+const TASKS: Duration = Duration::from_millis(2);
 const DOTS_PER_INCH: f32 = 160.;
 
 type Answer = oneshot::Sender<Result<Option<Vec<PathBuf>>>>;
@@ -184,6 +186,7 @@ impl AndroidPlatform {
                 }
                 Told::Enter => events.push(press("enter", None, Modifiers::default())),
                 Told::Placed(x, y) => input.placed((x, y), &mut events),
+                Told::Insets => window.redraw(),
                 Told::Picked(id, files) => {
                     if let Some(answer) = self.picks.borrow_mut().remove(&id) {
                         let _ = answer.send(Ok((!files.is_empty()).then_some(files)));
@@ -295,16 +298,20 @@ impl Platform for AndroidPlatform {
         }
         on_finish_launching();
         let mut more = false;
-        let mut again = Instant::now();
+        let frame_clock = FrameClock::new();
         while !self.done.get() {
             let window = self.window();
             let wanted = window.as_ref().is_some_and(|w| w.shown() && w.wanted.get());
+            let frame_wait = if wanted {
+                frame_clock.wait()
+            } else {
+                frame_clock.idle();
+                None
+            };
             let wait = if more {
                 Some(Duration::ZERO)
-            } else if wanted {
-                Some(again.saturating_duration_since(Instant::now()))
             } else {
-                None
+                frame_wait
             };
             self.poll(wait, &mut input);
             if self.done.get() {
@@ -315,9 +322,10 @@ impl Platform for AndroidPlatform {
             let Some(window) = self.window().filter(|w| w.shown()) else {
                 continue;
             };
-            // Showing a frame waits for the screen, which paces those that follow it.
-            if window.wanted.get() && Instant::now() >= again && !window.frame() {
-                again = Instant::now() + IDLE_FRAME;
+            // Input and foreground work are collected before drawing once for the display tick.
+            // FIFO presentation alone can queue several stale frames and delay the next input.
+            if window.wanted.get() && frame_clock.take_ready() {
+                window.frame();
             }
         }
         if let Some(mut quit) = self.quit.take() {

@@ -1,6 +1,38 @@
 //! Launcher geometry in logical pixels. The platform already accounts for display density.
 use std::cell::Cell;
 
+/// Controls stay clear of a display cutout while the scene fills the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SafeArea {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl SafeArea {
+    pub fn new(width: f32, height: f32, scale: f32, insets: [i32; 4]) -> Self {
+        let width = width.max(0.);
+        let height = height.max(0.);
+        let scale = scale.max(1.);
+        let [left, top, right, bottom] = insets.map(|v| v.max(0) as f32 / scale);
+        let left = left.min(width);
+        let top = top.min(height);
+        let right = right.min(width - left);
+        let bottom = bottom.min(height - top);
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+            width: width - left - right,
+            height: height - top - bottom,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Layout {
     pub touch: bool,
@@ -28,7 +60,7 @@ impl Layout {
         };
         let gutter = if !touch {
             desktop_gutter
-        } else if narrow {
+        } else if narrow || short {
             8.
         } else {
             16.
@@ -111,7 +143,7 @@ mod tests {
         assert_eq!(tablet.content_width(), 744.);
         let split = begin(1024., 360., true, 80., 32.);
         assert!(split.drawer && split.short);
-        assert_eq!(split.content_width(), 992.);
+        assert_eq!(split.content_width(), 1008.);
         assert_eq!(split.popup_height(52.), 300.);
         assert_eq!(current(), split);
     }
@@ -121,7 +153,10 @@ mod tests {
         for (width, height) in [(800., 1280.), (800., 360.), (600., 960.)] {
             let layout = begin(width, height, true, 248., 32.);
             assert!(layout.drawer && !layout.narrow);
-            assert_eq!(layout.content_width(), width - 32.);
+            assert_eq!(
+                layout.content_width(),
+                width - if height == 360. { 16. } else { 32. }
+            );
             assert_eq!(layout.short, height == 360.);
             assert_eq!(layout.target(38.), 48.);
             assert_eq!(layout.target(60.), 60.);
@@ -136,6 +171,36 @@ mod tests {
             assert_eq!(layout.content_width(), 1280. - rail - 64.);
             assert_eq!(layout.target(38.), 38.);
         }
+    }
+
+    #[test]
+    fn cutout_insets_use_logical_pixels_and_preserve_the_remaining_page() {
+        let safe = SafeArea::new(800., 360., 3., [96, 0, 0, 0]);
+        assert_eq!(safe.left, 32.);
+        assert_eq!(safe.width, 768.);
+        assert_eq!(safe.height, 360.);
+        let layout = begin(safe.width, safe.height, true, 80., 32.);
+        assert!(layout.drawer && layout.short);
+        assert_eq!(layout.content_width(), 752.);
+        let rotated = SafeArea::new(800., 360., 3., [0, 0, 96, 0]);
+        assert_eq!(rotated.left, 0.);
+        assert_eq!(rotated.right, 32.);
+        assert_eq!(rotated.width, 768.);
+    }
+
+    #[test]
+    fn cutout_insets_cannot_produce_negative_page_geometry_during_resize() {
+        let safe = SafeArea::new(0., 0., 0., [96, 48, 96, 48]);
+        assert_eq!(safe.width, 0.);
+        assert_eq!(safe.height, 0.);
+        assert_eq!(safe.left + safe.right + safe.top + safe.bottom, 0.);
+        let safe = SafeArea::new(30., 20., 1., [40, -1, 40, 30]);
+        assert_eq!(safe.width, 0.);
+        assert_eq!(safe.height, 0.);
+        assert_eq!(safe.left, 30.);
+        assert_eq!(safe.right, 0.);
+        assert_eq!(safe.top, 0.);
+        assert_eq!(safe.bottom, 20.);
     }
 
     #[test]

@@ -443,7 +443,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .when(layout.touch && !t.glass, |d| d.w_full().min_w_0())
-            .gap(px(28.))
+            .gap(px(if layout.short { 12. } else { 28. }))
             .child(banner)
             .children((!t.glass).then(|| self.prepare_notice(cx)).flatten());
         // On the instance, before its tabs: what crashed and the way back into the game.
