@@ -35,7 +35,7 @@ android {
 // sources of the launcher and its sibling path dependencies incrementally.
 def rustUi = tasks.register('compileRustUi', Exec) {
     workingDir launcher
-    commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '-p', '26', 'build',
+    commandLine 'cargo', 'ndk', '-t', 'arm64-v8a', '--platform', '26', 'build',
         '--locked', '--release', '--target-dir', rustTarget.absolutePath,
         '--features', 'android-ui', '--example', 'horizon_plus_launcher'
     doLast {
