@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name" translatable="false">Horizon Plus Launcher</string>
     <string name="document_error">Could not open or save the selected document.</string>
+    <string name="browser_error">Could not open a browser. Copy the link and open it in a browser yourself.</string>
 </resources>

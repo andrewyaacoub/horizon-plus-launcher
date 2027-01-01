@@ -10,7 +10,23 @@ mod java;
 pub mod pad;
 mod platform;
 mod queue;
+mod timers;
 mod window;
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+// Image requests can precede window creation. Stay within wgpu's baseline until the
+// renderer has reported the device's actual limit.
+static RENDERER_TEXTURE_LIMIT: AtomicU32 = AtomicU32::new(2048);
+
+/// The largest image side the launcher's current GPU accepts, in physical pixels.
+pub fn renderer_texture_limit() -> u32 {
+    RENDERER_TEXTURE_LIMIT.load(Ordering::Relaxed)
+}
+
+pub(crate) fn set_renderer_texture_limit(limit: u32) {
+    RENDERER_TEXTURE_LIMIT.store(limit, Ordering::Relaxed);
+}
 
 pub use android_activity::AndroidApp;
 pub use field::Field;

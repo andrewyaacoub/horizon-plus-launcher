@@ -93,6 +93,7 @@ impl State {
         let pixels = (native.width().max(1), native.height().max(1));
         let surface = Surface(native);
         let renderer = WgpuRenderer::new(gpu.clone(), &surface, config(pixels), None)?;
+        crate::set_renderer_texture_limit(renderer.max_texture_size());
         Ok(Rc::new(State {
             renderer: RefCell::new(renderer),
             gpu,
@@ -214,6 +215,8 @@ impl State {
         if renderer.device_lost() {
             if let Err(why) = renderer.recover(surface) {
                 eprintln!("the GPU can't be used again yet: {why}");
+            } else {
+                crate::set_renderer_texture_limit(renderer.max_texture_size());
             }
             self.redraw();
             return;

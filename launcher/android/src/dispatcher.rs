@@ -3,8 +3,7 @@
 use crate::queue::Tasks;
 use android_activity::AndroidAppWaker;
 use gpui::{PlatformDispatcher, Priority, RunnableVariant};
-use std::collections::BTreeMap;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -29,27 +28,7 @@ impl Dispatcher {
         }
         let (timers, asked) = channel::<(Instant, RunnableVariant)>();
         spawn("timers".into(), move || {
-            // By when they are due, then by the order they were asked for.
-            let mut waiting = BTreeMap::new();
-            for count in 0_u64.. {
-                let next = waiting
-                    .first_key_value()
-                    .map(|(&(due, _), _): (&(Instant, u64), _)| due);
-                let wait = next.map_or(Duration::MAX, |due| {
-                    due.saturating_duration_since(Instant::now())
-                });
-                match asked.recv_timeout(wait) {
-                    Ok((due, task)) => {
-                        waiting.insert((due, count), task);
-                    }
-                    Err(RecvTimeoutError::Timeout) => {
-                        if let Some((_, task)) = waiting.pop_first() {
-                            task.run();
-                        }
-                    }
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            }
+            crate::timers::run(asked, |task| task.run());
         });
         let tasks = main.clone();
         let dispatcher = Self {

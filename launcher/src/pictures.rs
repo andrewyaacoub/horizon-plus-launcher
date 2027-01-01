@@ -17,27 +17,40 @@ use std::time::{Duration, Instant};
 
 /// Formats without a row-by-row reader here (JPEG, WebP, interlaced PNG) are decoded whole
 /// first; a picture needing more than this is refused rather than decoded.
+#[cfg(not(target_os = "android"))]
 pub const WHOLE_DECODE_MAX: u64 = 256 << 20;
+#[cfg(target_os = "android")]
+pub const WHOLE_DECODE_MAX: u64 = 64 << 20;
 
 /// The biggest texture GPUI's atlas makes on Metal and DirectX (a fixed 16384 there; on Linux it is
 /// the wgpu device's own limit, [`gpu_limit`]).
 pub const ATLAS_MAX: u32 = 16384;
 
 /// Until the GPU has been asked (Linux): wgpu's default limit, which every adapter meets.
+#[cfg(not(target_os = "android"))]
 const LIMIT_UNKNOWN: u32 = 8192;
 
+#[cfg(not(target_os = "android"))]
 static GPU_LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 /// The biggest picture side GPUI can hold in its atlas on this machine.
 pub fn gpu_limit() -> u32 {
-    if cfg!(any(target_os = "linux", target_os = "freebsd")) {
-        GPU_LIMIT.get().copied().unwrap_or(LIMIT_UNKNOWN)
-    } else {
-        ATLAS_MAX
+    #[cfg(target_os = "android")]
+    {
+        horizon_gpui_android::renderer_texture_limit()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+            GPU_LIMIT.get().copied().unwrap_or(LIMIT_UNKNOWN)
+        } else {
+            ATLAS_MAX
+        }
     }
 }
 
-/// Asks the GPU for its limit in the background (Linux; elsewhere the atlas has a fixed one).
+/// Asks the GPU for its limit in the background on Linux. Android uses its active renderer;
+/// elsewhere the atlas has a fixed limit.
 /// GPUI asks wgpu for a Vulkan or GL adapter and uses its `max_texture_dimension_2d`: this takes
 /// the smallest over all of them, whichever GPUI picks.
 pub fn probe_gpu_limit() {

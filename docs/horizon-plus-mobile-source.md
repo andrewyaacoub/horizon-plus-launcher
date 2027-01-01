@@ -14,6 +14,12 @@ width and height. Larger controls remain available after touch input. The mobile
 lighter scenery and avoids visual effects that require expensive repeated rendering.
 These changes require device verification for performance and gesture behavior.
 
+Language menus scroll within the safe viewport, including short landscape screens, and
+touch popovers clamp their width to the available space. Android image browsing uses a
+64 MiB decoded-image cache target, one concurrent decode and a 64 MiB whole-image decode
+limit. Image sizing follows the active renderer's texture limit. Delayed Android tasks run
+when due even while new timer requests keep arriving.
+
 The Versions page reads the upstream signed release catalog on Android. Releases remain
 visible when there is no archive for the current platform. Download and automatic update
 checks require an archive for that platform. The catalog currently declares desktop game
@@ -54,14 +60,19 @@ The app still has no Java runtime, on-device native mod compiler kit or separate
 native-mod game host. Java instances and separately compiled native mods are therefore not
 supported by this package. The original catalogs and content-management checks remain visible;
 their presence does not establish runtime compatibility. Touch controls inside the game have
-not been added. The new native execution path has not been built as a complete APK or verified
-on a device.
+not been added. The native execution path still requires verification on a device.
 
 Android account persistence uses the launcher's existing encrypted file store under the app's
 private `HOME/.horizon-accounts` directory. The encryption key is local to that directory; this
 is not an Android Keystore integration. Missing or relative `HOME` fails credential operations.
 Document intents stage imported files in private storage before the existing import handlers
 process them.
+
+Microsoft sign-in requires this fork's own approved application registration. The Android
+workflow embeds the `HORIZON_MSA_CLIENT_ID` repository variable and reports when it is missing.
+An unconfigured APK explains that the maintainer must provide an updated build. Registration,
+GitHub configuration and device verification are described in the
+[Horizon Plus Microsoft sign-in guide](horizon-plus-microsoft-signin.md).
 
 On a mobile device without a saved Performance mode preference, the launcher starts with
 Performance mode enabled. An existing choice is preserved. Touch Settings uses an opaque
@@ -75,12 +86,12 @@ work is covered by [LGPL version 3 or later](../LICENSE). Earlier MIT contributi
 their [MIT license](../LICENSES/MIT.txt), and dependency licenses are recorded in the
 [third party notices](../THIRD_PARTY_NOTICES.md).
 
-No APK build, cloud build, workflow dispatch or installation on a device was performed for
-this source revision. Rendering, gestures, account sign-in and pack installation still
-require verification on an Android device. Development and later build instructions are
-in the [touch guide](../launcher/TOUCH.md).
+APK builds and their downloadable artifacts are available through the
+[Android build workflow](https://github.com/andrewyaacoub/horizon-plus-launcher/actions/workflows/horizon-plus-android.yml).
+Rendering, gestures, account sign-in and pack installation still require verification on an
+Android device. Development and build instructions are in the [touch guide](../launcher/TOUCH.md).
 
-## Source verification on December 31, 2026
+## Earlier source verification on December 31, 2026
 
 | Check | Result |
 | --- | --- |

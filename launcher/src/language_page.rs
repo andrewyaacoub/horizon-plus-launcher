@@ -15,6 +15,16 @@ fn choice_name(choice: Option<Language>) -> &'static str {
     }
 }
 
+/// Leave room for the menu's padding and the viewport's dismiss margins.
+fn language_list_height() -> f32 {
+    let layout = crate::touch_layout::current();
+    if layout.touch {
+        (layout.popup_height(8.) - 12.).max(0.).min(378.)
+    } else {
+        378.
+    }
+}
+
 impl Launcher {
     fn pick_language(&mut self, choice: Option<Language>, cx: &mut Context<Self>) {
         self.settings.language = choice;
@@ -33,7 +43,8 @@ impl Launcher {
             .flex()
             .flex_col()
             // Ten and a half rows: the cut one shows that the list scrolls.
-            .max_h(px(378.))
+            .max_h(px(language_list_height()))
+            .min_h_0()
             .overflow_y_scroll();
         for choice in std::iter::once(None).chain(Language::ALL.map(Some)) {
             let id = choice.map_or("system", Language::code);
@@ -72,7 +83,9 @@ impl Launcher {
         gpui::deferred(
             div()
                 .absolute()
-                .top(px(ui::CONTROL_HEIGHT + 6.))
+                .top(px(crate::touch_layout::current()
+                    .target(ui::CONTROL_HEIGHT)
+                    + 6.))
                 .right_0()
                 .child(gpui::anchored().anchor(gpui::Anchor::TopRight).child(menu)),
         )
@@ -81,6 +94,7 @@ impl Launcher {
 
     pub(super) fn language_row(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let layout = crate::touch_layout::current();
         let name = choice_name(self.settings.language);
         let picker = if t.glass {
             ui::picker(
@@ -96,7 +110,7 @@ impl Launcher {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .h(px(theme::CONTROL))
+                .h(px(layout.target(theme::CONTROL)))
                 .px(px(14.))
                 .bg(t.button)
                 .children(blocks::edges(t.button_bevel, t.lip, theme::LIP))
@@ -125,28 +139,25 @@ impl Launcher {
         if self.language_menu && t.glass {
             wrap = wrap.child(self.glass_language_menu(cx));
         } else if self.language_menu {
-            let mut menu = div()
-                .id("language-menu")
-                .absolute()
-                .top(px(theme::CONTROL + 4.))
-                .right_0()
-                .w(px(220.))
-                .p(px(6.))
-                .bg(t.surface)
+            let mut rows = div()
+                .id("language-list")
                 .flex()
                 .flex_col()
-                .occlude();
+                .max_h(px(language_list_height()))
+                .min_h_0()
+                .overflow_y_scroll();
             for choice in std::iter::once(None).chain(Language::ALL.map(Some)) {
                 let chosen = choice == self.settings.language;
                 let id = choice.map_or("system", Language::code);
-                menu = menu.child(
+                rows = rows.child(
                     div()
                         .id(SharedString::from(format!("language-pick-{id}")))
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap(px(8.))
-                        .h(px(30.))
+                        .h(px(layout.target(30.)))
+                        .flex_none()
                         .px(px(10.))
                         .rounded(px(theme::RADIUS))
                         .cursor_pointer()
@@ -162,7 +173,35 @@ impl Launcher {
                         })),
                 );
             }
-            wrap = wrap.child(gpui::deferred(menu).with_priority(1));
+            let rows = crate::a11y::list("language-list", rows, tr("Language"));
+            let menu = div()
+                .id("language-menu")
+                .w(px(if layout.touch {
+                    layout.popup_width(220.)
+                } else {
+                    220.
+                }))
+                .p(px(6.))
+                .bg(t.surface)
+                .flex()
+                .flex_col()
+                .occlude()
+                .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.language_menu = false;
+                    this.menu_closed_at = Some(event.position);
+                    cx.notify();
+                }))
+                .child(crate::pad_nav::viewport_scope(rows));
+            wrap = wrap.child(
+                gpui::deferred(
+                    div()
+                        .absolute()
+                        .top(px(layout.target(theme::CONTROL) + 4.))
+                        .right_0()
+                        .child(gpui::anchored().anchor(gpui::Anchor::TopRight).child(menu)),
+                )
+                .with_priority(1),
+            );
         }
         // The sentence is about following the computer's language, so it says nothing true once
         // the player has picked one: the row keeps it only while the choice is the system's.

@@ -93,6 +93,11 @@ impl Layout {
         (self.height - top - 8.).max(0.)
     }
 
+    /// Keep a popup inside the safe viewport, including its dismiss margins.
+    pub fn popup_width(self, preferred: f32) -> f32 {
+        preferred.max(0.).min((self.width - 16.).max(0.))
+    }
+
     /// Touch settings fill the safe viewport. Desktop settings sit inside a capped dialog.
     pub fn settings_pane_width(self, sidebar: bool) -> f32 {
         let margin = if self.touch { self.gutter } else { 24. };
@@ -233,8 +238,27 @@ mod tests {
     fn zero_size_during_surface_replacement_does_not_make_negative_boxes() {
         let layout = begin(0., 0., true, 80., 32.);
         assert_eq!(layout.content_width(), 0.);
+        assert_eq!(layout.popup_width(220.), 0.);
         assert_eq!(layout.popup_height(52.), 0.);
         assert_eq!(layout.settings_pane_width(false), 0.);
+    }
+
+    #[test]
+    fn popups_fit_narrow_and_short_safe_viewports() {
+        for (width, height, popup_width, popup_height) in [
+            (320., 780., 304., 764.),
+            (390., 844., 374., 828.),
+            (800., 360., 600., 344.),
+            (180., 240., 164., 224.),
+        ] {
+            let layout = begin(width, height, true, 80., 32.);
+            assert_eq!(layout.popup_width(600.), popup_width);
+            assert_eq!(layout.popup_height(8.), popup_height);
+            assert_eq!(layout.popup_width(120.), 120.);
+        }
+        let safe = SafeArea::new(360., 800., 2., [48, 0, 48, 0]);
+        let layout = begin(safe.width, safe.height, true, 80., 32.);
+        assert_eq!(layout.popup_width(600.), 296.);
     }
 
     #[test]

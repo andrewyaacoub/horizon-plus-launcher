@@ -312,9 +312,9 @@ class LauncherActivity : NativeActivity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
             } catch (_: ActivityNotFoundException) {
-                // The device has no browser.
+                Toast.makeText(this, R.string.browser_error, Toast.LENGTH_LONG).show()
             } catch (_: SecurityException) {
-                // This profile cannot open the link.
+                Toast.makeText(this, R.string.browser_error, Toast.LENGTH_LONG).show()
             }
         }
     }

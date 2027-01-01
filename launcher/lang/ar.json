@@ -1028,6 +1028,7 @@
   "These could not be removed:": "تعذر إزالة العناصر التالية:",
   "This Nightly's title ({title}) doesn't name its date and commit as Horizon signs them, so it can't be checked: it was not installed.": "لا يذكر عنوان إصدار Nightly هذا ({title}) تاريخه والتزامه كما يوقّعهما هورايزون، لذا لا يمكن التحقق منه: لم يُثبَّت.",
   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "هذا الإصدار من المشغل لا يحتوي على ميزة تسجيل دخول مايكروسوفت (HORIZON_MSA_CLIENT_ID)، لذا لا يمكنه بدء اللعبة.",
+  "Microsoft sign-in is not configured in this app. The launcher maintainer must enable it and provide an updated APK before you can sign in or play.": "تسجيل دخول مايكروسوفت غير مُعدّ في هذا التطبيق. يجب على مطوّر اللانشر تفعيله وتوفير ملف APK محدّث لتتمكّن من تسجيل الدخول واللعب.",
   "This computer has no ssh program. It comes with Windows 10 and later (Settings › Optional features › OpenSSH Client), macOS and Linux.": "لا يوجد برنامج ssh على هذا الحاسوب. يأتي مع Windows 10 وما بعده (الإعدادات › الميزات الاختيارية › عميل OpenSSH)، ومع macOS وLinux.",
   "This game source has no native inventory entry template. Update Horizon and rebuild the mods against this game.": "لا يحتوي مصدر اللعبة هذا على قالب إدخال جرد المودات الأصلية. حدّث Horizon وأعد بناء المودات مقابل هذه اللعبة.",
   "This instance's build waits until it finishes.": "This instance's build waits until it finishes.",

@@ -26,11 +26,23 @@ jobs:
       RUSTFLAGS: -C debuginfo=0 -C link-arg=-Wl,-z,max-page-size=16384
       GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx1536m
       ANDROID_NDK_VERSION: 28.2.13676358
+      HORIZON_MSA_CLIENT_ID: ${{ vars.HORIZON_MSA_CLIENT_ID }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Report Microsoft sign-in configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${HORIZON_MSA_CLIENT_ID//[[:space:]]/}" ]]; then
+            echo "::warning::Microsoft sign-in is unavailable in this APK. Add the repository variable HORIZON_MSA_CLIENT_ID after registering this fork's Microsoft app. See docs/horizon-plus-microsoft-signin.md."
+            echo "Microsoft sign-in: **not configured**. Follow [the setup guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/horizon-plus-microsoft-signin.md) and rebuild to enable it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Microsoft app ID is configured for this build. Minecraft API approval and an end-to-end sign-in on a device still need verification.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -64,7 +76,7 @@ jobs:
           rustup toolchain install "$version" --profile minimal --target aarch64-linux-android
           echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
 
-      - name: Test touch layout and contact lifecycle
+      - name: Test touch layout, contacts and timer scheduling
         shell: bash
         run: |
           set -euo pipefail
@@ -72,6 +84,8 @@ jobs:
           "$RUNNER_TEMP/touch-layout-tests"
           rustc --edition=2021 --test launcher/android/src/contacts.rs -o "$RUNNER_TEMP/contact-tests"
           "$RUNNER_TEMP/contact-tests"
+          rustc --edition=2021 --deny warnings --test launcher/android/src/timers.rs -o "$RUNNER_TEMP/timer-tests"
+          "$RUNNER_TEMP/timer-tests"
 
       - name: Cache Rust build dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

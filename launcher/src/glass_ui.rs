@@ -989,6 +989,12 @@ pub fn menu_row(
 /// material beside them), round at 16 with 6 px around its rows, a shadow setting it above the
 /// card under it.
 pub fn popover(width: f32) -> Div {
+    let layout = crate::touch_layout::current();
+    let width = if layout.touch {
+        layout.popup_width(width)
+    } else {
+        width
+    };
     crate::glass::glass_plate(radius::POPOVER)
         .shadow_lg()
         .w(px(width))

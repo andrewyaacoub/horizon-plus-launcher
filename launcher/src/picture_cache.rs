@@ -18,11 +18,19 @@ use std::sync::Arc;
 /// A screenshot tile's widest (Overview's first), in points; made at this times the screen's scale.
 const THUMB_POINTS: f32 = 360.;
 /// What the made pictures may take together, unless more than that is on screen at once.
+#[cfg(not(target_os = "android"))]
 const BUDGET: u64 = 384 << 20;
+// The atlas also retains a GPU copy. Keep desktop-sized screenshot collections from
+// consuming hundreds of MiB of shared phone memory while browsing an instance.
+#[cfg(target_os = "android")]
+const BUDGET: u64 = 64 << 20;
 /// A picture drawn this recently is on screen: it stays even over the budget.
 const GRACE: Duration = Duration::from_secs(2);
 /// Pictures made at the same time; the others wait for the next frame.
+#[cfg(not(target_os = "android"))]
 const AT_ONCE: usize = 3;
+#[cfg(target_os = "android")]
+const AT_ONCE: usize = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Look {

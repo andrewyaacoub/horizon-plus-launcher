@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="document_error">تعذّر فتح الملف المحدّد أو حفظه.</string>
+    <string name="browser_error">تعذّر فتح المتصفّح. انسخ الرابط وافتحه في المتصفّح يدوياً.</string>
 </resources>
